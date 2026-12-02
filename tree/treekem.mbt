@@ -46,6 +46,28 @@ pub fn derive_node_key_pair(
 }
 
 ///|
+pub fn PrivateTreeState::set_leaf_encryption_priv(
+  self : PrivateTreeState,
+  new_sk : Bytes,
+) -> Unit {
+  self.leaf_encryption_priv = new_sk
+}
+
+///|
+pub fn PrivateTreeState::set_node_priv(
+  self : PrivateTreeState,
+  node : UInt32,
+  sk : Bytes,
+) -> Unit {
+  self.node_privs[node] = sk
+}
+
+///|
+pub fn PrivateTreeState::clear_node_privs(self : PrivateTreeState) -> Unit {
+  self.node_privs.clear()
+}
+
+///|
 /// Set private key for `node` derived from `path_secret`.
 pub fn PrivateTreeState::set_path_secret(
   self : PrivateTreeState,

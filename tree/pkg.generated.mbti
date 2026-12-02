@@ -29,9 +29,12 @@ pub struct PrivateTreeState {
   signature_priv : Bytes
   node_privs : Map[UInt32, Bytes]
 }
+pub fn PrivateTreeState::clear_node_privs(Self) -> Unit
 pub fn PrivateTreeState::copy(Self) -> Self
 pub fn PrivateTreeState::new(UInt32, Bytes, Bytes) -> Self
 pub fn PrivateTreeState::private_key_for_node(Self, UInt32) -> Bytes?
+pub fn PrivateTreeState::set_leaf_encryption_priv(Self, Bytes) -> Unit
+pub fn PrivateTreeState::set_node_priv(Self, UInt32, Bytes) -> Unit
 pub fn PrivateTreeState::set_path_secret(Self, @types.CipherSuite, UInt32, Bytes) -> Unit raise @types.MlsError
 
 pub struct ProcessedUpdatePath {

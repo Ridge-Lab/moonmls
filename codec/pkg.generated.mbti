@@ -1,0 +1,188 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "Ridge-Lab/moonmls/codec"
+
+import {
+  "Ridge-Lab/moonmls/types",
+}
+
+// Values
+pub const MAX_VL_LEN : Int32 = 1073741823
+
+pub fn ascii_bytes(String) -> Bytes
+
+pub fn decode_authenticated_content(Reader) -> @types.AuthenticatedContent raise @types.MlsError
+
+pub fn decode_capabilities(Reader) -> @types.Capabilities raise @types.MlsError
+
+pub fn decode_commit(Reader) -> @types.Commit raise @types.MlsError
+
+pub fn decode_credential(Reader) -> @types.Credential raise @types.MlsError
+
+pub fn decode_encrypted_group_secrets(Reader) -> @types.EncryptedGroupSecrets raise @types.MlsError
+
+pub fn decode_extension(Reader) -> @types.Extension raise @types.MlsError
+
+pub fn decode_extensions(Reader) -> Array[@types.Extension] raise @types.MlsError
+
+pub fn decode_framed_content(Reader) -> @types.FramedContent raise @types.MlsError
+
+pub fn decode_framed_content_auth_data(Reader, @types.ContentType) -> @types.FramedContentAuthData raise @types.MlsError
+
+pub fn decode_framed_content_body(Reader, @types.ContentType) -> @types.FramedContentBody raise @types.MlsError
+
+pub fn decode_group_context(Reader) -> @types.GroupContext raise @types.MlsError
+
+pub fn decode_group_info(Reader) -> @types.GroupInfo raise @types.MlsError
+
+pub fn decode_group_secrets(Bytes) -> @types.GroupSecrets raise @types.MlsError
+
+pub fn decode_hpke_ciphertext(Reader) -> @types.HPKECiphertext raise @types.MlsError
+
+pub fn decode_key_package(Reader) -> @types.KeyPackage raise @types.MlsError
+
+pub fn decode_leaf_node(Reader) -> @types.LeafNode raise @types.MlsError
+
+pub fn decode_mls_message(Bytes) -> @types.MLSMessage raise @types.MlsError
+
+pub fn decode_parent_node(Reader) -> @types.ParentNode raise @types.MlsError
+
+pub fn decode_private_message(Reader) -> @types.PrivateMessage raise @types.MlsError
+
+pub fn decode_proposal(Reader) -> @types.Proposal raise @types.MlsError
+
+pub fn decode_proposal_or_ref(Reader) -> @types.ProposalOrRef raise @types.MlsError
+
+pub fn decode_psk_id(Reader) -> @types.PreSharedKeyID raise @types.MlsError
+
+pub fn decode_public_message(Reader) -> @types.PublicMessage raise @types.MlsError
+
+pub fn decode_ratchet_tree(Bytes) -> Array[@types.TreeNode?] raise @types.MlsError
+
+pub fn decode_sender(Reader) -> @types.Sender raise @types.MlsError
+
+pub fn decode_sender_data(Bytes) -> @types.SenderData raise @types.MlsError
+
+pub fn decode_tree_node(Reader) -> @types.TreeNode raise @types.MlsError
+
+pub fn decode_update_path(Reader) -> @types.UpdatePath raise @types.MlsError
+
+pub fn decode_update_path_node(Reader) -> @types.UpdatePathNode raise @types.MlsError
+
+pub fn decode_welcome(Reader) -> @types.Welcome raise @types.MlsError
+
+pub fn encode_authenticated_content(Writer, @types.AuthenticatedContent) -> Unit raise @types.MlsError
+
+pub fn encode_capabilities(Writer, @types.Capabilities) -> Unit raise @types.MlsError
+
+pub fn encode_commit(Writer, @types.Commit) -> Unit raise @types.MlsError
+
+pub fn encode_credential(Writer, @types.Credential) -> Unit raise @types.MlsError
+
+pub fn encode_encrypted_group_secrets(Writer, @types.EncryptedGroupSecrets) -> Unit raise @types.MlsError
+
+pub fn encode_extension(Writer, @types.Extension) -> Unit raise @types.MlsError
+
+pub fn encode_extensions(Writer, Array[@types.Extension]) -> Unit raise @types.MlsError
+
+pub fn encode_framed_content(Writer, @types.FramedContent) -> Unit raise @types.MlsError
+
+pub fn encode_framed_content_auth_data(Writer, @types.FramedContentAuthData, @types.ContentType) -> Unit raise @types.MlsError
+
+pub fn encode_framed_content_body(Writer, @types.FramedContentBody) -> Unit raise @types.MlsError
+
+pub fn encode_framed_content_tbs(@types.WireFormat, @types.FramedContent, @types.GroupContext?) -> Bytes raise @types.MlsError
+
+pub fn encode_group_context(Writer, @types.GroupContext) -> Unit raise @types.MlsError
+
+pub fn encode_group_context_bytes(@types.GroupContext) -> Bytes raise @types.MlsError
+
+pub fn encode_group_info(Writer, @types.GroupInfo) -> Unit raise @types.MlsError
+
+pub fn encode_group_info_tbs(@types.GroupInfo) -> Bytes raise @types.MlsError
+
+pub fn encode_group_secrets(@types.GroupSecrets) -> Bytes raise @types.MlsError
+
+pub fn encode_hpke_ciphertext(Writer, @types.HPKECiphertext) -> Unit raise @types.MlsError
+
+pub fn encode_key_package(Writer, @types.KeyPackage) -> Unit raise @types.MlsError
+
+pub fn encode_key_package_tbs(@types.KeyPackage) -> Bytes raise @types.MlsError
+
+pub fn encode_leaf_node(Writer, @types.LeafNode) -> Unit raise @types.MlsError
+
+pub fn encode_leaf_node_body(Writer, @types.LeafNode) -> Unit raise @types.MlsError
+
+pub fn encode_leaf_node_tbs(@types.LeafNode, Bytes?, UInt32?) -> Bytes raise @types.MlsError
+
+pub fn encode_mls_message(@types.MLSMessage) -> Bytes raise @types.MlsError
+
+pub fn encode_parent_node(Writer, @types.ParentNode) -> Unit raise @types.MlsError
+
+pub fn encode_private_message(Writer, @types.PrivateMessage) -> Unit raise @types.MlsError
+
+pub fn encode_proposal(Writer, @types.Proposal) -> Unit raise @types.MlsError
+
+pub fn encode_proposal_or_ref(Writer, @types.ProposalOrRef) -> Unit raise @types.MlsError
+
+pub fn encode_psk_id(Writer, @types.PreSharedKeyID) -> Unit raise @types.MlsError
+
+pub fn encode_public_message(Writer, @types.PublicMessage) -> Unit raise @types.MlsError
+
+pub fn encode_ratchet_tree(Array[@types.TreeNode?]) -> Bytes raise @types.MlsError
+
+pub fn encode_sender(Writer, @types.Sender) -> Unit
+
+pub fn encode_sender_data(@types.SenderData) -> Bytes raise @types.MlsError
+
+pub fn encode_tree_node(Writer, @types.TreeNode) -> Unit raise @types.MlsError
+
+pub fn encode_update_path(Writer, @types.UpdatePath) -> Unit raise @types.MlsError
+
+pub fn encode_update_path_node(Writer, @types.UpdatePathNode) -> Unit raise @types.MlsError
+
+pub fn encode_welcome(Writer, @types.Welcome) -> Unit raise @types.MlsError
+
+pub fn hex_decode(String) -> Bytes raise @types.MlsError
+
+pub fn hex_encode(Bytes) -> String
+
+// Errors
+
+// Types and methods
+pub struct Reader {
+  data : Bytes
+  mut pos : Int32
+}
+pub fn Reader::ensure_eof(Self) -> Unit raise @types.MlsError
+pub fn Reader::is_eof(Self) -> Bool
+pub fn Reader::new(Bytes) -> Self
+pub fn Reader::read_fixed(Self, Int32) -> Bytes raise @types.MlsError
+pub fn[T] Reader::read_optional(Self, (Self) -> T raise @types.MlsError) -> T? raise @types.MlsError
+pub fn Reader::read_rest(Self) -> Bytes
+pub fn Reader::read_u16(Self) -> UInt32 raise @types.MlsError
+pub fn Reader::read_u32(Self) -> UInt32 raise @types.MlsError
+pub fn Reader::read_u64(Self) -> UInt64 raise @types.MlsError
+pub fn Reader::read_u8(Self) -> Byte raise @types.MlsError
+pub fn Reader::read_vl_len(Self) -> Int32 raise @types.MlsError
+pub fn[T] Reader::read_vl_vec(Self, (Self) -> T raise @types.MlsError) -> Array[T] raise @types.MlsError
+pub fn Reader::read_vlbytes(Self) -> Bytes raise @types.MlsError
+pub fn Reader::remaining(Self) -> Int32
+
+pub struct Writer {
+  buf : Array[Byte]
+}
+pub fn Writer::new() -> Self
+pub fn Writer::to_bytes(Self) -> Bytes
+pub fn[T] Writer::write_optional(Self, T?, (Self, T) -> Unit raise @types.MlsError) -> Unit raise @types.MlsError
+pub fn Writer::write_raw(Self, Bytes) -> Unit
+pub fn Writer::write_u16(Self, UInt32) -> Unit
+pub fn Writer::write_u32(Self, UInt32) -> Unit
+pub fn Writer::write_u64(Self, UInt64) -> Unit
+pub fn Writer::write_u8(Self, Byte) -> Unit
+pub fn Writer::write_vl_len(Self, Int32) -> Unit raise @types.MlsError
+pub fn Writer::write_vl_vec(Self, (Self) -> Unit raise @types.MlsError) -> Unit raise @types.MlsError
+pub fn Writer::write_vlbytes(Self, Bytes) -> Unit raise @types.MlsError
+
+// Type aliases
+
+// Traits

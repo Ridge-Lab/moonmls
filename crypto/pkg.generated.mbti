@@ -1,0 +1,74 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "Ridge-Lab/moonmls/crypto"
+
+import {
+  "Ridge-Lab/moonmls/types",
+  "cc06b/mooncry/lib",
+}
+
+// Values
+pub fn aead_open(@types.CipherSuite, Bytes, Bytes, Bytes, Bytes) -> Bytes raise @types.MlsError
+
+pub fn aead_seal(@types.CipherSuite, Bytes, Bytes, Bytes, Bytes) -> Bytes raise @types.MlsError
+
+pub fn concat(Bytes, Bytes) -> Bytes
+
+pub fn constant_time_eq(Bytes, Bytes) -> Bool
+
+pub fn decrypt_with_label(@types.CipherSuite, Bytes, String, Bytes, Bytes, Bytes) -> Bytes raise @types.MlsError
+
+pub fn derive_secret(@types.CipherSuite, Bytes, String) -> Bytes raise @types.MlsError
+
+pub fn derive_tree_secret(@types.CipherSuite, Bytes, String, UInt32, Int32) -> Bytes raise @types.MlsError
+
+pub fn deterministic_bytes(@types.CipherSuite, Bytes, String, Int32) -> Bytes raise @types.MlsError
+
+pub fn ecdsa_der_to_raw64(Bytes) -> Bytes raise @types.MlsError
+
+pub fn ecdsa_raw64_to_der(Bytes) -> Bytes raise @types.MlsError
+
+pub fn encrypt_with_label(@types.CipherSuite, Bytes, String, Bytes, Bytes, Bytes) -> @types.HPKECiphertext raise @types.MlsError
+
+pub fn expand_with_label(@types.CipherSuite, Bytes, String, Bytes, Int32) -> Bytes raise @types.MlsError
+
+pub fn hash(@types.CipherSuite, Bytes) -> Bytes
+
+pub fn hkdf_expand(@types.CipherSuite, Bytes, Bytes, Int32) -> Bytes raise @types.MlsError
+
+pub fn hkdf_extract(@types.CipherSuite, Bytes, Bytes) -> Bytes
+
+pub fn hpke_export_base_r(@types.CipherSuite, Bytes, Bytes, Bytes, Int32) -> Bytes raise @types.MlsError
+
+pub fn hpke_export_base_s(@types.CipherSuite, Bytes, Bytes, Bytes, Int32) -> (Bytes, Bytes) raise @types.MlsError
+
+pub fn hpke_suite(@types.CipherSuite) -> @lib.HpkeSuite
+
+pub fn kem_derive_key_pair(@types.CipherSuite, Bytes) -> (Bytes, Bytes)
+
+pub fn kem_public_key_from_private(@types.CipherSuite, Bytes) -> Bytes raise @types.MlsError
+
+pub fn mac(@types.CipherSuite, Bytes, Bytes) -> Bytes
+
+pub fn ref_hash(@types.CipherSuite, String, Bytes) -> Bytes raise @types.MlsError
+
+pub fn sign_with_label(@types.CipherSuite, Bytes, String, Bytes) -> Bytes raise @types.MlsError
+
+pub fn signature_public_key(@types.CipherSuite, Bytes) -> Bytes raise @types.MlsError
+
+pub fn slice_bytes(Bytes, Int32, Int32) -> Bytes raise @types.MlsError
+
+pub fn verify_mac(@types.CipherSuite, Bytes, Bytes, Bytes) -> Bool
+
+pub fn verify_with_label(@types.CipherSuite, Bytes, String, Bytes, Bytes) -> Bool raise @types.MlsError
+
+pub fn xor_bytes(Bytes, Bytes) -> Bytes raise @types.MlsError
+
+pub fn zeros(Int32) -> Bytes
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

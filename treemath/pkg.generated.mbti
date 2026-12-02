@@ -1,0 +1,47 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "Ridge-Lab/moonmls/treemath"
+
+import {
+  "Ridge-Lab/moonmls/types",
+}
+
+// Values
+pub fn common_ancestor(UInt32, UInt32, UInt32) -> UInt32 raise @types.MlsError
+
+pub fn copath(UInt32, UInt32) -> Array[UInt32] raise @types.MlsError
+
+pub fn direct_path(UInt32, UInt32) -> Array[UInt32] raise @types.MlsError
+
+pub fn full_tree_leaves(UInt32) -> UInt32
+
+pub fn is_leaf(UInt32) -> Bool
+
+pub fn leaf_count(UInt32) -> UInt32 raise @types.MlsError
+
+pub fn leaf_to_node(UInt32) -> UInt32
+
+pub fn left(UInt32) -> UInt32?
+
+pub fn level(UInt32) -> UInt32
+
+pub fn log2(UInt32) -> UInt32
+
+pub fn node_to_leaf(UInt32) -> UInt32?
+
+pub fn node_width(UInt32) -> UInt32
+
+pub fn parent(UInt32, UInt32) -> UInt32? raise @types.MlsError
+
+pub fn right(UInt32, UInt32) -> UInt32?
+
+pub fn root(UInt32) -> UInt32 raise @types.MlsError
+
+pub fn sibling(UInt32, UInt32) -> UInt32? raise @types.MlsError
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

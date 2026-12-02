@@ -1,0 +1,300 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "Ridge-Lab/moonmls/types"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub const EXT_APPLICATION_ID : UInt32 = 1
+
+pub const EXT_EXTERNAL_PUB : UInt32 = 4
+
+pub const EXT_EXTERNAL_SENDERS : UInt32 = 5
+
+pub const EXT_RATCHET_TREE : UInt32 = 2
+
+pub const EXT_REQUIRED_CAPABILITIES : UInt32 = 3
+
+pub const PROTOCOL_VERSION_MLS10 : UInt32 = 1
+
+// Errors
+pub(all) suberror MlsError {
+  MlsError(String)
+}
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct AuthenticatedContent {
+  wire_format : WireFormat
+  content : FramedContent
+  auth : FramedContentAuthData
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Capabilities {
+  versions : Array[UInt32]
+  ciphersuites : Array[UInt32]
+  extensions : Array[UInt32]
+  proposals : Array[UInt32]
+  credentials : Array[UInt32]
+}
+pub fn Capabilities::default_for(CipherSuite) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) enum CipherSuite {
+  MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519
+  MLS_128_DHKEMP256_AES128GCM_SHA256_P256
+  MLS_128_DHKEMX25519_CHACHA20POLY1305_SHA256_Ed25519
+  MLS_256_DHKEMX448_AES256GCM_SHA512_Ed448
+  MLS_256_DHKEMX448_CHACHA20POLY1305_SHA512_Ed448
+}
+pub fn CipherSuite::aead_key_len(Self) -> Int32
+pub fn CipherSuite::aead_nonce_len(Self) -> Int32
+pub fn CipherSuite::from_u16(UInt32) -> Self raise MlsError
+pub fn CipherSuite::hash_len(Self) -> Int32
+pub fn CipherSuite::kem_secret_len(Self) -> Int32
+pub fn CipherSuite::to_u16(Self) -> UInt32
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Commit {
+  proposals : Array[ProposalOrRef]
+  path : UpdatePath?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ContentType {
+  Application
+  Proposal
+  Commit
+}
+pub fn ContentType::from_u8(Byte) -> Self raise MlsError
+pub fn ContentType::to_u8(Self) -> Byte
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Credential {
+  Basic(Bytes)
+  X509(Array[Bytes])
+}
+pub fn Credential::credential_type(Self) -> UInt32
+
+#derive(Eq, @debug.Debug)
+pub(all) struct EncryptedGroupSecrets {
+  new_member : Bytes
+  encrypted_group_secrets : HPKECiphertext
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Extension {
+  extension_type : UInt32
+  extension_data : Bytes
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct FramedContent {
+  group_id : Bytes
+  epoch : UInt64
+  sender : Sender
+  authenticated_data : Bytes
+  body : FramedContentBody
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct FramedContentAuthData {
+  signature : Bytes
+  confirmation_tag : Bytes?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum FramedContentBody {
+  Application(Bytes)
+  Proposal(Proposal)
+  Commit(Commit)
+}
+pub fn FramedContentBody::content_type(Self) -> ContentType
+
+#derive(Eq, @debug.Debug)
+pub(all) struct GroupContext {
+  version : UInt32
+  cipher_suite : UInt32
+  group_id : Bytes
+  epoch : UInt64
+  tree_hash : Bytes
+  confirmed_transcript_hash : Bytes
+  extensions : Array[Extension]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct GroupInfo {
+  group_context : GroupContext
+  extensions : Array[Extension]
+  confirmation_tag : Bytes
+  signer : UInt32
+  signature : Bytes
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct GroupSecrets {
+  joiner_secret : Bytes
+  path_secret : Bytes?
+  psks : Array[PreSharedKeyID]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct HPKECiphertext {
+  kem_output : Bytes
+  ciphertext : Bytes
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct KeyPackage {
+  version : UInt32
+  cipher_suite : UInt32
+  init_key : Bytes
+  leaf_node : LeafNode
+  extensions : Array[Extension]
+  signature : Bytes
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct LeafNode {
+  encryption_key : Bytes
+  signature_key : Bytes
+  credential : Credential
+  capabilities : Capabilities
+  leaf_node_source : LeafNodeSource
+  extensions : Array[Extension]
+  signature : Bytes
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum LeafNodeSource {
+  KeyPackage(Lifetime)
+  Update
+  Commit(Bytes)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Lifetime {
+  not_before : UInt64
+  not_after : UInt64
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum MLSMessage {
+  PublicMessage(PublicMessage)
+  PrivateMessage(PrivateMessage)
+  Welcome(Welcome)
+  GroupInfo(GroupInfo)
+  KeyPackage(KeyPackage)
+}
+pub fn MLSMessage::wire_format(Self) -> WireFormat
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ParentNode {
+  encryption_key : Bytes
+  parent_hash : Bytes
+  unmerged_leaves : Array[UInt32]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct PreSharedKeyID {
+  psk : PskId
+  psk_nonce : Bytes
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct PrivateMessage {
+  group_id : Bytes
+  epoch : UInt64
+  content_type : ContentType
+  authenticated_data : Bytes
+  encrypted_sender_data : Bytes
+  ciphertext : Bytes
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Proposal {
+  Add(KeyPackage)
+  Update(LeafNode)
+  Remove(UInt32)
+  PreSharedKey(PreSharedKeyID)
+  ReInit(Bytes, UInt32, UInt32, Array[Extension])
+  ExternalInit(Bytes)
+  GroupContextExtensions(Array[Extension])
+  Custom(UInt32, Bytes)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ProposalOrRef {
+  Proposal(Proposal)
+  Reference(Bytes)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum PskId {
+  External(Bytes)
+  Resumption(UInt32, Bytes, UInt64)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct PublicMessage {
+  content : FramedContent
+  auth : FramedContentAuthData
+  membership_tag : Bytes?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Sender {
+  Member(UInt32)
+  External(UInt32)
+  NewMemberProposal
+  NewMemberCommit
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SenderData {
+  leaf_index : UInt32
+  generation : UInt32
+  reuse_guard : Bytes
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum TreeNode {
+  Leaf(LeafNode)
+  Parent(ParentNode)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct UpdatePath {
+  leaf_node : LeafNode
+  nodes : Array[UpdatePathNode]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct UpdatePathNode {
+  encryption_key : Bytes
+  encrypted_path_secret : Array[HPKECiphertext]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Welcome {
+  cipher_suite : UInt32
+  secrets : Array[EncryptedGroupSecrets]
+  encrypted_group_info : Bytes
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum WireFormat {
+  PublicMessage
+  PrivateMessage
+  Welcome
+  GroupInfo
+  KeyPackage
+}
+pub fn WireFormat::from_u16(UInt32) -> Self raise MlsError
+pub fn WireFormat::to_u16(Self) -> UInt32
+
+// Type aliases
+
+// Traits

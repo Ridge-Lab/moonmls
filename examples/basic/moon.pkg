@@ -1,0 +1,7 @@
+import {
+  "Ridge-Lab/moonmls",
+  "Ridge-Lab/moonmls/types",
+  "Ridge-Lab/moonmls/codec",
+}
+
+pkgtype(kind: "executable")

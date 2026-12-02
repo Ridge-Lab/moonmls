@@ -1,7 +1,37 @@
 // Generated using `moon info`, DON'T EDIT IT
 package "Ridge-Lab/moonmls/bridge"
 
+import {
+  "Ridge-Lab/moonmls",
+}
+
 // Values
+pub fn gen_key_package_json(Int32, String, String) -> String
+
+pub fn inspect_mls_message(String) -> String
+
+pub fn session_commit_add(SessionHandle, String, String) -> String
+
+pub fn session_commit_remove(SessionHandle, Int32, String) -> String
+
+pub fn session_commit_update(SessionHandle, String) -> String
+
+pub fn session_create(Int32, String, String, String) -> SessionHandle
+
+pub fn session_decrypt(SessionHandle, String) -> String
+
+pub fn session_encrypt(SessionHandle, String, String, String) -> String
+
+pub fn session_export_secret(SessionHandle, String, String, Int32) -> String
+
+pub fn session_inspect(SessionHandle) -> String
+
+pub fn session_join_external(String, String, String) -> (SessionHandle, String)
+
+pub fn session_join_welcome(String, String) -> SessionHandle
+
+pub fn session_process_commit(SessionHandle, String) -> String
+
 pub fn verify_crypto_basics(String) -> String
 
 pub fn verify_deserialization(String) -> String
@@ -33,6 +63,10 @@ pub fn verify_welcome(String) -> String
 // Errors
 
 // Types and methods
+pub struct SessionHandle {
+  group : @moonmls.Group
+  identity : String
+}
 
 // Type aliases
 

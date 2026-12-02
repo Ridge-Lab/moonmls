@@ -1,0 +1,75 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "Ridge-Lab/moonmls/tree"
+
+import {
+  "Ridge-Lab/moonmls/types",
+}
+
+// Values
+pub fn compute_parent_hash(@types.CipherSuite, Bytes, Bytes, Bytes) -> Bytes raise @types.MlsError
+
+pub fn derive_node_key_pair(@types.CipherSuite, Bytes) -> (Bytes, Bytes) raise @types.MlsError
+
+pub fn verify_leaf_signature(@types.CipherSuite, @types.LeafNode, Bytes?, UInt32?) -> Unit raise @types.MlsError
+
+// Errors
+
+// Types and methods
+pub struct CreatedUpdatePath {
+  update_path : @types.UpdatePath
+  path_secrets : Array[Bytes]
+  commit_secret : Bytes
+  new_tree : RatchetTree
+  new_private_state : PrivateTreeState
+}
+
+pub struct PrivateTreeState {
+  leaf_index : UInt32
+  mut leaf_encryption_priv : Bytes
+  signature_priv : Bytes
+  node_privs : Map[UInt32, Bytes]
+}
+pub fn PrivateTreeState::copy(Self) -> Self
+pub fn PrivateTreeState::new(UInt32, Bytes, Bytes) -> Self
+pub fn PrivateTreeState::private_key_for_node(Self, UInt32) -> Bytes?
+pub fn PrivateTreeState::set_path_secret(Self, @types.CipherSuite, UInt32, Bytes) -> Unit raise @types.MlsError
+
+pub struct ProcessedUpdatePath {
+  decrypted_path_secret : Bytes
+  commit_secret : Bytes
+  new_tree : RatchetTree
+  new_private_state : PrivateTreeState
+}
+
+pub struct RatchetTree {
+  nodes : Array[@types.TreeNode?]
+}
+pub fn RatchetTree::add_leaf(Self, @types.LeafNode) -> UInt32 raise @types.MlsError
+pub fn RatchetTree::copy(Self) -> Self
+pub fn RatchetTree::create_update_path(Self, @types.CipherSuite, Bytes, PrivateTreeState, Bytes, Bytes, Array[UInt32], (Bytes) -> Bytes raise @types.MlsError) -> CreatedUpdatePath raise @types.MlsError
+pub fn RatchetTree::decode(Bytes) -> Self raise @types.MlsError
+pub fn RatchetTree::encode(Self) -> Bytes raise @types.MlsError
+pub fn RatchetTree::filtered_direct_path(Self, UInt32) -> Array[(UInt32, UInt32)] raise @types.MlsError
+pub fn RatchetTree::from_nodes(Array[@types.TreeNode?]) -> Self raise @types.MlsError
+pub fn RatchetTree::leaf_at(Self, UInt32) -> @types.LeafNode?
+pub fn RatchetTree::leaf_signature_key(Self, UInt32) -> Bytes raise @types.MlsError
+pub fn RatchetTree::merge_update_path(Self, @types.CipherSuite, Bytes, UInt32, @types.UpdatePath) -> Self raise @types.MlsError
+pub fn RatchetTree::n_leaves(Self) -> UInt32
+pub fn RatchetTree::n_nodes(Self) -> UInt32
+pub fn RatchetTree::new_single(@types.LeafNode) -> Self
+pub fn RatchetTree::node_at(Self, UInt32) -> @types.TreeNode?
+pub fn RatchetTree::node_encryption_key(Self, UInt32) -> Bytes raise @types.MlsError
+pub fn RatchetTree::node_tree_hash(Self, @types.CipherSuite, UInt32) -> Bytes raise @types.MlsError
+pub fn RatchetTree::node_tree_hash_excluding(Self, @types.CipherSuite, UInt32, Array[UInt32]) -> Bytes raise @types.MlsError
+pub fn RatchetTree::process_update_path(Self, @types.CipherSuite, Bytes, UInt32, @types.UpdatePath, Array[UInt32], PrivateTreeState, (Bytes) -> Bytes raise @types.MlsError) -> ProcessedUpdatePath raise @types.MlsError
+pub fn RatchetTree::remove_leaf(Self, UInt32) -> Unit raise @types.MlsError
+pub fn RatchetTree::resolution(Self, UInt32) -> Array[UInt32] raise @types.MlsError
+pub fn RatchetTree::to_truncated_nodes(Self) -> Array[@types.TreeNode?]
+pub fn RatchetTree::tree_hash(Self, @types.CipherSuite) -> Bytes raise @types.MlsError
+pub fn RatchetTree::update_leaf(Self, UInt32, @types.LeafNode) -> Unit raise @types.MlsError
+pub fn RatchetTree::verify_all_leaf_signatures(Self, @types.CipherSuite, Bytes) -> Unit raise @types.MlsError
+pub fn RatchetTree::verify_parent_hashes(Self, @types.CipherSuite) -> Unit raise @types.MlsError
+
+// Type aliases
+
+// Traits

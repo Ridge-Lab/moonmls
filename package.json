@@ -2,9 +2,16 @@
   "name": "moonmls-host-tools",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
+    "cli": "node scripts/moonmls.mjs",
+    "verify:ietf": "node scripts/verify_ietf_vectors.mjs --fetch --profile quick",
+    "verify:faults": "node scripts/verify_faults.mjs",
+    "benchmark": "node scripts/benchmark.mjs",
     "web:build": "node scripts/build_web.mjs",
-    "web:serve": "node scripts/serve_web.mjs"
+    "web:serve": "node scripts/serve_web.mjs",
+    "web:test": "node --test web/studio.test.mjs"
   }
 }

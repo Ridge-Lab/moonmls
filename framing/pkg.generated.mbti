@@ -1,0 +1,28 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "Ridge-Lab/moonmls/framing"
+
+import {
+  "Ridge-Lab/moonmls/secret_tree",
+  "Ridge-Lab/moonmls/types",
+}
+
+// Values
+pub fn apply_reuse_guard(Bytes, Bytes) -> Bytes raise @types.MlsError
+
+pub fn compute_membership_tag(@types.CipherSuite, Bytes, @types.FramedContent, @types.FramedContentAuthData, @types.GroupContext) -> Bytes raise @types.MlsError
+
+pub fn protect_private_message(@types.CipherSuite, @types.FramedContent, @types.GroupContext, Bytes, @secret_tree.SecretTree, Bytes, Bytes, Bytes?, padding_len? : Int32) -> @types.PrivateMessage raise @types.MlsError
+
+pub fn protect_public_message(@types.CipherSuite, @types.FramedContent, @types.GroupContext?, Bytes, Bytes?, Bytes?) -> @types.PublicMessage raise @types.MlsError
+
+pub fn unprotect_private_message(@types.CipherSuite, @types.PrivateMessage, @types.GroupContext, @secret_tree.SecretTree, Bytes, (UInt32) -> Bytes raise @types.MlsError) -> (@types.AuthenticatedContent, @types.SenderData) raise @types.MlsError
+
+pub fn unprotect_public_message(@types.CipherSuite, @types.PublicMessage, @types.GroupContext?, Bytes, Bytes?) -> @types.AuthenticatedContent raise @types.MlsError
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

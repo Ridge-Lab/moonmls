@@ -1,0 +1,46 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "Ridge-Lab/moonmls/key_schedule"
+
+import {
+  "Ridge-Lab/moonmls/types",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn compute_confirmation_tag(@types.CipherSuite, Bytes, Bytes) -> Bytes
+
+pub fn compute_confirmed_transcript_hash(@types.CipherSuite, Bytes, @types.WireFormat, @types.FramedContent, Bytes) -> Bytes raise @types.MlsError
+
+pub fn compute_interim_transcript_hash(@types.CipherSuite, Bytes, Bytes) -> Bytes raise @types.MlsError
+
+pub fn compute_psk_secret(@types.CipherSuite, Array[(@types.PreSharedKeyID, Bytes)]) -> Bytes raise @types.MlsError
+
+pub fn welcome_key_nonce(@types.CipherSuite, Bytes) -> (Bytes, Bytes) raise @types.MlsError
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct EpochSecrets {
+  suite : @types.CipherSuite
+  joiner_secret : Bytes
+  welcome_secret : Bytes
+  epoch_secret : Bytes
+  sender_data_secret : Bytes
+  encryption_secret : Bytes
+  exporter_secret : Bytes
+  epoch_authenticator : Bytes
+  external_secret : Bytes
+  confirmation_key : Bytes
+  membership_key : Bytes
+  resumption_psk : Bytes
+  init_secret : Bytes
+}
+pub fn EpochSecrets::advance(@types.CipherSuite, Bytes, Bytes, Bytes, Bytes) -> Self raise @types.MlsError
+pub fn EpochSecrets::export_secret(Self, String, Bytes, Int32) -> Bytes raise @types.MlsError
+pub fn EpochSecrets::external_key_pair(Self) -> (Bytes, Bytes)
+pub fn EpochSecrets::from_joiner_secret(@types.CipherSuite, Bytes, Bytes, Bytes) -> Self raise @types.MlsError
+
+// Type aliases
+
+// Traits

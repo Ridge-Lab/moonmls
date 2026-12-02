@@ -1,0 +1,50 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "Ridge-Lab/moonmls/secret_tree"
+
+import {
+  "Ridge-Lab/moonmls/types",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub const DEFAULT_MAX_FORWARD_DISTANCE : UInt32 = 1000
+
+pub fn sender_data_key_nonce(@types.CipherSuite, Bytes, Bytes) -> (Bytes, Bytes) raise @types.MlsError
+
+// Errors
+
+// Types and methods
+pub struct HashRatchet {
+  suite : @types.CipherSuite
+  mut secret : Bytes
+  mut next_generation : UInt32
+  out_of_order : Map[UInt32, RatchetKeyNonce]
+  max_forward_distance : UInt32
+}
+pub fn HashRatchet::key_nonce_for_generation(Self, UInt32) -> RatchetKeyNonce raise @types.MlsError
+pub fn HashRatchet::new(@types.CipherSuite, Bytes, max_forward_distance? : UInt32) -> Self
+pub fn HashRatchet::next_generation(Self) -> UInt32
+pub fn HashRatchet::next_key_nonce(Self) -> RatchetKeyNonce raise @types.MlsError
+
+#derive(Eq, @debug.Debug)
+pub(all) struct RatchetKeyNonce {
+  key : Bytes
+  nonce : Bytes
+  generation : UInt32
+}
+
+pub struct SecretTree {
+  suite : @types.CipherSuite
+  n_leaves : UInt32
+  nodes : Array[Bytes?]
+  handshake_ratchets : Array[HashRatchet?]
+  application_ratchets : Array[HashRatchet?]
+  max_forward_distance : UInt32
+}
+pub fn SecretTree::key_nonce_for_generation(Self, UInt32, @types.ContentType, UInt32) -> RatchetKeyNonce raise @types.MlsError
+pub fn SecretTree::new(@types.CipherSuite, Bytes, UInt32, max_forward_distance? : UInt32) -> Self raise @types.MlsError
+pub fn SecretTree::next_key_nonce(Self, UInt32, @types.ContentType) -> RatchetKeyNonce raise @types.MlsError
+
+// Type aliases
+
+// Traits

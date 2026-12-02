@@ -1,0 +1,322 @@
+///|
+/// RFC 9420 §9 Secret Tree, Hash Ratchets, Out-of-Order Tolerance, and Forward Secrecy.
+
+///|
+pub const DEFAULT_MAX_FORWARD_DISTANCE : UInt32 = 1000U
+
+///|
+/// Derived per-message AEAD key and base nonce for a specific generation.
+#derive(Eq, Debug)
+pub(all) struct RatchetKeyNonce {
+  key : Bytes
+  nonce : Bytes
+  generation : UInt32
+}
+
+///|
+/// Stateful hash ratchet for a single leaf and channel (handshake or application).
+/// Consumed generations are erased to enforce forward secrecy and prevent replay.
+pub struct HashRatchet {
+  suite : @types.CipherSuite
+  mut secret : Bytes
+  mut next_generation : UInt32
+  out_of_order : Map[UInt32, RatchetKeyNonce]
+  max_forward_distance : UInt32
+}
+
+///|
+pub fn HashRatchet::new(
+  suite : @types.CipherSuite,
+  initial_secret : Bytes,
+  max_forward_distance~ : UInt32 = DEFAULT_MAX_FORWARD_DISTANCE,
+) -> HashRatchet {
+  {
+    suite,
+    secret: initial_secret,
+    next_generation: 0U,
+    out_of_order: {},
+    max_forward_distance,
+  }
+}
+
+///|
+pub fn HashRatchet::next_generation(self : HashRatchet) -> UInt32 {
+  self.next_generation
+}
+
+///|
+fn HashRatchet::step(
+  self : HashRatchet,
+) -> RatchetKeyNonce raise @types.MlsError {
+  let gen = self.next_generation
+  let nonce = @crypto.derive_tree_secret(
+    self.suite,
+    self.secret,
+    "nonce",
+    gen,
+    self.suite.aead_nonce_len(),
+  )
+  let key = @crypto.derive_tree_secret(
+    self.suite,
+    self.secret,
+    "key",
+    gen,
+    self.suite.aead_key_len(),
+  )
+  let next_secret = @crypto.derive_tree_secret(
+    self.suite,
+    self.secret,
+    "secret",
+    gen,
+    self.suite.hash_len(),
+  )
+  self.secret = next_secret
+  self.next_generation = gen + 1U
+  { key, nonce, generation: gen, }
+}
+
+///|
+/// Advance the ratchet by one generation for sending the next message.
+pub fn HashRatchet::next_key_nonce(
+  self : HashRatchet,
+) -> RatchetKeyNonce raise @types.MlsError {
+  self.step()
+}
+
+///|
+/// Obtain and consume the key/nonce for a specific `generation` (supporting
+/// bounded out-of-order delivery while rejecting replayed/expired generations).
+pub fn HashRatchet::key_nonce_for_generation(
+  self : HashRatchet,
+  generation : UInt32,
+) -> RatchetKeyNonce raise @types.MlsError {
+  if generation < self.next_generation {
+    match self.out_of_order.get(generation) {
+      Some(kn) => {
+        self.out_of_order.remove(generation)
+        return kn
+      }
+      None =>
+        raise @types.MlsError(
+          "ratchet generation \{generation} already consumed or expired",
+        )
+    }
+  }
+  let distance = generation - self.next_generation
+  if distance > self.max_forward_distance {
+    raise @types.MlsError(
+      "ratchet generation \{generation} exceeds max forward distance \{self.max_forward_distance}",
+    )
+  }
+  while self.next_generation < generation {
+    let skipped = self.step()
+    self.out_of_order[skipped.generation] = skipped
+  }
+  self.step()
+}
+
+///|
+/// RFC 9420 §9 Secret Tree rooted at an epoch's `encryption_secret`.
+/// Node secrets are lazily derived on demand and erased once both children are
+/// derived (or once a leaf splits into handshake/application ratchets).
+pub struct SecretTree {
+  suite : @types.CipherSuite
+  n_leaves : UInt32
+  nodes : Array[Bytes?]
+  handshake_ratchets : Array[HashRatchet?]
+  application_ratchets : Array[HashRatchet?]
+  max_forward_distance : UInt32
+}
+
+///|
+pub fn SecretTree::new(
+  suite : @types.CipherSuite,
+  encryption_secret : Bytes,
+  n_leaves : UInt32,
+  max_forward_distance~ : UInt32 = DEFAULT_MAX_FORWARD_DISTANCE,
+) -> SecretTree raise @types.MlsError {
+  if n_leaves == 0U {
+    raise @types.MlsError("secret tree requires at least 1 leaf")
+  }
+  let full_leaves = @treemath.full_tree_leaves(n_leaves)
+  let width = @treemath.node_width(full_leaves).reinterpret_as_int()
+  let nodes : Array[Bytes?] = Array::make(width, None)
+  let r = @treemath.root(full_leaves).reinterpret_as_int()
+  nodes[r] = Some(encryption_secret)
+  let n_int = full_leaves.reinterpret_as_int()
+  {
+    suite,
+    n_leaves: full_leaves,
+    nodes,
+    handshake_ratchets: Array::make(n_int, None),
+    application_ratchets: Array::make(n_int, None),
+    max_forward_distance,
+  }
+}
+
+///|
+fn SecretTree::derive_node_secret(
+  self : SecretTree,
+  node : UInt32,
+) -> Bytes raise @types.MlsError {
+  let idx = node.reinterpret_as_int()
+  match self.nodes[idx] {
+    Some(sec) => sec
+    None =>
+      match @treemath.parent(node, self.n_leaves) {
+        None => raise @types.MlsError("secret tree root secret missing")
+        Some(p) => {
+          let parent_sec = self.derive_node_secret(p)
+          let left_node = match @treemath.left(p) {
+            Some(l) => l
+            None => raise @types.MlsError("internal tree math error")
+          }
+          let right_node = match @treemath.right(p, self.n_leaves) {
+            Some(r) => r
+            None => raise @types.MlsError("internal tree math error")
+          }
+          let left_sec = @crypto.expand_with_label(
+            self.suite,
+            parent_sec,
+            "tree",
+            b"left",
+            self.suite.hash_len(),
+          )
+          let right_sec = @crypto.expand_with_label(
+            self.suite,
+            parent_sec,
+            "tree",
+            b"right",
+            self.suite.hash_len(),
+          )
+          self.nodes[left_node.reinterpret_as_int()] = Some(left_sec)
+          self.nodes[right_node.reinterpret_as_int()] = Some(right_sec)
+          // Erase parent secret after splitting to preserve forward secrecy.
+          self.nodes[p.reinterpret_as_int()] = None
+          if node == left_node {
+            left_sec
+          } else {
+            right_sec
+          }
+        }
+      }
+  }
+}
+
+///|
+fn SecretTree::ensure_leaf_ratchets(
+  self : SecretTree,
+  leaf_index : UInt32,
+) -> Unit raise @types.MlsError {
+  let li = leaf_index.reinterpret_as_int()
+  if li < 0 || leaf_index >= self.n_leaves {
+    raise @types.MlsError("leaf index \{leaf_index} out of bounds")
+  }
+  match self.handshake_ratchets[li] {
+    Some(_) => ()
+    None => {
+      let node = @treemath.leaf_to_node(leaf_index)
+      let leaf_sec = self.derive_node_secret(node)
+      let hs_sec = @crypto.expand_with_label(
+        self.suite,
+        leaf_sec,
+        "handshake",
+        b"",
+        self.suite.hash_len(),
+      )
+      let app_sec = @crypto.expand_with_label(
+        self.suite,
+        leaf_sec,
+        "application",
+        b"",
+        self.suite.hash_len(),
+      )
+      self.nodes[node.reinterpret_as_int()] = None
+      self.handshake_ratchets[li] = Some(
+        HashRatchet::new(
+          self.suite,
+          hs_sec,
+          max_forward_distance=self.max_forward_distance,
+        ),
+      )
+      self.application_ratchets[li] = Some(
+        HashRatchet::new(
+          self.suite,
+          app_sec,
+          max_forward_distance=self.max_forward_distance,
+        ),
+      )
+    }
+  }
+}
+
+///|
+fn SecretTree::get_ratchet(
+  self : SecretTree,
+  leaf_index : UInt32,
+  content_type : @types.ContentType,
+) -> HashRatchet raise @types.MlsError {
+  self.ensure_leaf_ratchets(leaf_index)
+  let li = leaf_index.reinterpret_as_int()
+  let opt = match content_type {
+    Application => self.application_ratchets[li]
+    Proposal | Commit => self.handshake_ratchets[li]
+  }
+  match opt {
+    Some(r) => r
+    None => raise @types.MlsError("ratchet initialization failed")
+  }
+}
+
+///|
+/// Consume the next sending key/nonce for `(leaf_index, content_type)`.
+pub fn SecretTree::next_key_nonce(
+  self : SecretTree,
+  leaf_index : UInt32,
+  content_type : @types.ContentType,
+) -> RatchetKeyNonce raise @types.MlsError {
+  self.get_ratchet(leaf_index, content_type).next_key_nonce()
+}
+
+///|
+/// Consume the receiving key/nonce for `(leaf_index, content_type, generation)`.
+pub fn SecretTree::key_nonce_for_generation(
+  self : SecretTree,
+  leaf_index : UInt32,
+  content_type : @types.ContentType,
+  generation : UInt32,
+) -> RatchetKeyNonce raise @types.MlsError {
+  self
+  .get_ratchet(leaf_index, content_type)
+  .key_nonce_for_generation(generation)
+}
+
+///|
+/// RFC 9420 §6.3.2 sender_data_key and sender_data_nonce derivation.
+pub fn sender_data_key_nonce(
+  suite : @types.CipherSuite,
+  sender_data_secret : Bytes,
+  ciphertext : Bytes,
+) -> (Bytes, Bytes) raise @types.MlsError {
+  let sample_len = if ciphertext.length() < suite.hash_len() {
+    ciphertext.length()
+  } else {
+    suite.hash_len()
+  }
+  let sample = @crypto.slice_bytes(ciphertext, 0, sample_len)
+  let key = @crypto.expand_with_label(
+    suite,
+    sender_data_secret,
+    "key",
+    sample,
+    suite.aead_key_len(),
+  )
+  let nonce = @crypto.expand_with_label(
+    suite,
+    sender_data_secret,
+    "nonce",
+    sample,
+    suite.aead_nonce_len(),
+  )
+  (key, nonce)
+}

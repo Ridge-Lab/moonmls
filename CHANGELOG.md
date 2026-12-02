@@ -2,6 +2,11 @@
 
 All notable changes to `Ridge-Lab/moonmls` are documented in this file.
 
+## [0.1.1] - 2026-12-02
+
+### Fixed
+- Updated `scripts/verify_release.py` to use MoonBit `1.0.0-rc1` `moon.mod` and `moon add Ridge-Lab/moonmls@<version>` for automated post-release `mooncakes.io` consumer verification in CI.
+
 ## [0.1.0] - 2026-12-02
 
 ### Added

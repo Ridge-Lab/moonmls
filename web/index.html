@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>moonmls — Interactive RFC 9420 MLS TreeKEM Studio</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <header>
+      <div>
+        <h1>moonmls · RFC 9420 MLS TreeKEM Studio</h1>
+        <p>100% client-side pure-MoonBit IETF MLS engine (CS1/CS2/CS3/CS4/CS6) · Zero network uploads</p>
+      </div>
+      <div class="header-controls">
+        <select id="suite-select" aria-label="CipherSuite"></select>
+        <input id="group-id-input" type="text" value="moonmls-studio" aria-label="Group ID" />
+        <button id="btn-reset">Reset Group</button>
+      </div>
+    </header>
+
+    <div id="status-banner" class="banner banner-ok">Loading MoonBit RFC 9420 engine...</div>
+
+    <section class="metrics-bar">
+      <div class="metric-card">
+        <div class="metric-label">Current Epoch</div>
+        <div id="metric-epoch" class="metric-value">0</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-label">Active Members</div>
+        <div id="metric-members" class="metric-value">0</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-label">Ratchet Tree Wire</div>
+        <div id="metric-tree-bytes" class="metric-value">0 B</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-label">Tree Hash</div>
+        <div id="metric-tree-hash" class="metric-value mono-truncate">-</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-label">Epoch Authenticator</div>
+        <div id="metric-auth" class="metric-value mono-truncate">-</div>
+      </div>
+    </section>
+
+    <main class="grid">
+      <section class="card">
+        <h2>Group &amp; PCS Controls</h2>
+        <label>
+          Acting Member (Committer)
+          <select id="actor-select"></select>
+        </label>
+        <label>
+          New Member Identity
+          <input id="new-member-input" type="text" value="carol" />
+        </label>
+        <div class="btn-row">
+          <button id="btn-add">Add via Welcome</button>
+          <button id="btn-ext-join">External Join (§12.4.3.2)</button>
+        </div>
+        <div class="btn-row">
+          <button id="btn-update">PCS Key Update</button>
+        </div>
+        <label>
+          Target Member (Compromise / Evict)
+          <select id="target-select"></select>
+        </label>
+        <div class="btn-row">
+          <button id="btn-compromise" class="btn-warn">Simulate Key Compromise</button>
+          <button id="btn-remove" class="btn-danger">Remove Member</button>
+        </div>
+
+        <h2>Member Roster</h2>
+        <div id="member-list"></div>
+      </section>
+
+      <section class="card">
+        <h2>Live LBBT Ratchet Tree (RFC 9420 §7)</h2>
+        <svg id="tree-svg" viewBox="0 0 760 320" role="img" aria-label="MLS Ratchet Tree"></svg>
+        <div class="muted">Click any node in the Left-Balanced Binary Tree to inspect its RFC 9420 fields.</div>
+        <pre id="node-detail">Click a tree node to inspect leaf/parent public key &amp; parent_hash...</pre>
+        <h2>Cryptographic Audit Log</h2>
+        <div id="event-log" class="event-log"></div>
+      </section>
+
+      <section class="card">
+        <h2>E2EE PrivateMessage &amp; Replay Test</h2>
+        <label>
+          Sender
+          <select id="sender-select"></select>
+        </label>
+        <label>
+          Plaintext Message
+          <input id="msg-input" type="text" value="Hello over RFC 9420 E2EE!" />
+        </label>
+        <div class="btn-row">
+          <button id="btn-send">Encrypt &amp; Broadcast</button>
+          <button id="btn-replay" class="btn-danger">Test Replay Attack</button>
+        </div>
+        <div id="delivery-list"></div>
+
+        <h2>RFC 9420 Wire Hex Inspector</h2>
+        <textarea id="wire-input" placeholder="Paste any RFC 9420 MLSMessage hex..."></textarea>
+        <div class="btn-row">
+          <button id="btn-inspect">Decode Wire Hex</button>
+        </div>
+        <pre id="wire-output">Decode any KeyPackage, Welcome, GroupInfo, PublicMessage, or PrivateMessage...</pre>
+      </section>
+    </main>
+
+    <footer>
+      <div>
+        <strong>Ridge-Lab/moonmls</strong> · Built in MoonBit 1.0.0-rc1 · Runs 100% locally in your browser (zero server uploads)
+      </div>
+      <div>
+        <a href="./licenses/LICENSE">MIT License</a>
+        <a href="./licenses/THIRD_PARTY.md">Third-Party Notices</a>
+        <a href="./licenses/mooncry-LICENSE">mooncry Apache-2.0</a>
+        <a href="./licenses/moonbit-core-LICENSE">MoonBit Core License</a>
+        <a href="./licenses/moonbit-core-NOTICE">MoonBit Core Notice</a>
+      </div>
+    </footer>
+
+    <script type="module" src="./app.mjs"></script>
+  </body>
+</html>

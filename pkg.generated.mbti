@@ -12,6 +12,8 @@ import {
 // Values
 pub fn decrypt_welcome(@types.CipherSuite, @types.Welcome, @types.KeyPackage, Bytes, (@types.PreSharedKeyID) -> Bytes raise @types.MlsError) -> DecryptedWelcome raise @types.MlsError
 
+pub fn extract_external_pub_extension(Array[@types.Extension]) -> Bytes?
+
 pub fn extract_ratchet_tree_extension(Array[@types.Extension]) -> @tree.RatchetTree? raise @types.MlsError
 
 pub fn generate_key_package(@types.CipherSuite, Bytes, Bytes, not_before? : UInt64, not_after? : UInt64, extensions? : Array[@types.Extension]) -> KeyPackageBundle raise @types.MlsError
@@ -71,6 +73,7 @@ pub fn Group::export_ratchet_tree(Self) -> Bytes raise @types.MlsError
 pub fn Group::export_secret(Self, String, Bytes, Int32) -> Bytes raise @types.MlsError
 pub fn Group::group_id(Self) -> Bytes
 pub fn Group::interim_transcript_hash(Self) -> Bytes
+pub fn Group::join_external(@types.GroupInfo, Bytes, Bytes, Bytes, Bytes, external_tree? : Bytes?) -> (Self, @types.MLSMessage) raise @types.MlsError
 pub fn Group::join_from_welcome(@types.MLSMessage, KeyPackageBundle, external_tree? : Bytes?, external_psks? : Map[Bytes, Bytes]) -> Self raise @types.MlsError
 pub fn Group::leaf_index(Self) -> UInt32
 pub fn Group::member_count(Self) -> Int32
@@ -84,7 +87,7 @@ pub fn Group::suite(Self) -> @types.CipherSuite
 pub fn Group::tree_hash(Self) -> Bytes
 pub fn Group::tree_snapshot(Self) -> Array[@types.TreeNode?]
 
-pub struct KeyPackageBundle {
+pub(all) struct KeyPackageBundle {
   key_package : @types.KeyPackage
   init_priv : Bytes
   encryption_priv : Bytes

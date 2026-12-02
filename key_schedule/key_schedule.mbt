@@ -83,9 +83,7 @@ pub fn EpochSecrets::from_joiner_secret(
     suite, epoch_secret, "authentication",
   )
   let external_secret = @crypto.derive_secret(suite, epoch_secret, "external")
-  let confirmation_key = @crypto.derive_secret(
-    suite, epoch_secret, "confirmation",
-  )
+  let confirmation_key = @crypto.derive_secret(suite, epoch_secret, "confirm")
   let membership_key = @crypto.derive_secret(suite, epoch_secret, "membership")
   let resumption_psk = @crypto.derive_secret(suite, epoch_secret, "resumption")
   let init_secret = @crypto.derive_secret(suite, epoch_secret, "init")

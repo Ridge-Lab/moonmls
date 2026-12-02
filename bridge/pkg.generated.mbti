@@ -1,0 +1,39 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "Ridge-Lab/moonmls/bridge"
+
+// Values
+pub fn verify_crypto_basics(String) -> String
+
+pub fn verify_deserialization(String) -> String
+
+pub fn verify_key_schedule(String) -> String
+
+pub fn verify_message_protection(String) -> String
+
+pub fn verify_messages(String) -> String
+
+pub fn verify_passive_client(String) -> String
+
+pub fn verify_psk_secret(String) -> String
+
+pub fn verify_secret_tree(String) -> String
+
+pub fn verify_transcript_hashes(String) -> String
+
+pub fn verify_tree_math(String) -> String
+
+pub fn verify_tree_operations(String) -> String
+
+pub fn verify_tree_validation(String) -> String
+
+pub fn verify_treekem(String) -> String
+
+pub fn verify_welcome(String) -> String
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

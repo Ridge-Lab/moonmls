@@ -137,4 +137,25 @@ test "full 4-member multi-epoch MLS lifecycle: create, add, welcome, E2EE, PCS u
     carol.decrypt_application(m3).plaintext,
     b"post-removal confidential message",
   )
+
+  // Epoch 4: Eve joins externally using GroupInfo (RFC 9420 §12.4.3.2) without any Welcome!
+  let (eve, ext_commit) = @moonmls.Group::join_external(
+    c3.group_info,
+    b"eve",
+    b"seed-eve-0000005",
+    b"ls-ext-join-0004",
+    b"hpke-ext-join-04",
+  )
+  alice.process_commit(ext_commit)
+  carol.process_commit(ext_commit)
+  dave.process_commit(ext_commit)
+  assert_eq(eve.epoch(), 4UL)
+  assert_eq(alice.epoch_authenticator(), eve.epoch_authenticator())
+  assert_eq(carol.epoch_authenticator(), eve.epoch_authenticator())
+  assert_eq(dave.epoch_authenticator(), eve.epoch_authenticator())
+  let m4 = eve.encrypt_application(b"joined via RFC 9420 External Commit")
+  assert_eq(
+    alice.decrypt_application(m4).plaintext,
+    b"joined via RFC 9420 External Commit",
+  )
 }

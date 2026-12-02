@@ -1023,11 +1023,13 @@ pub fn Group::process_commit(
     Some(t) => t
     None => raise @types.MlsError("Commit missing confirmation_tag")
   }
-  let sender_leaf = match ac.content.sender {
-    Member(li) => li
+  let mut external_init_kem : Bytes? = None
+  let sender_leaf_res : Result[UInt32, Bool] = match ac.content.sender {
+    Member(li) => Ok(li)
+    NewMemberCommit => Err(true)
     _ =>
       raise @types.MlsError(
-        "only Member commits are supported by process_commit",
+        "only Member and NewMemberCommit commits are supported by process_commit",
       )
   }
 
@@ -1035,7 +1037,13 @@ pub fn Group::process_commit(
   let resolved : Array[(@types.Proposal, @types.Sender)] = []
   for item in commit.proposals {
     match item {
-      Proposal(p) => resolved.push((p, ac.content.sender))
+      Proposal(p) => {
+        match p {
+          ExternalInit(kem_out) => external_init_kem = Some(kem_out)
+          _ => ()
+        }
+        resolved.push((p, ac.content.sender))
+      }
       Reference(pref) =>
         match self.pending_proposals.get(pref) {
           Some(pair) => resolved.push(pair)
@@ -1059,6 +1067,32 @@ pub fn Group::process_commit(
     raise @types.MlsError(
       "local member was removed from the group by this Commit",
     )
+  }
+
+  let (sender_leaf, init_secret_for_epoch) : (UInt32, Bytes) = match
+    sender_leaf_res {
+    Ok(li) => (li, self.secrets.init_secret)
+    Err(_) => {
+      let kem_out = match external_init_kem {
+        Some(k) => k
+        None =>
+          raise @types.MlsError("External Commit missing ExternalInit proposal")
+      }
+      let up = match commit.path {
+        Some(p) => p
+        None => raise @types.MlsError("External Commit requires UpdatePath")
+      }
+      let (ext_priv, _) = self.secrets.external_key_pair()
+      let ext_init = @crypto.hpke_export_base_r(
+        self.suite,
+        ext_priv,
+        kem_out,
+        b"MLS 1.0 external init secret",
+        self.suite.hash_len(),
+      )
+      let assigned = applied.tree_after.add_leaf(up.leaf_node)
+      (assigned, ext_init)
+    }
   }
 
   let working_priv = self.priv_state.copy()
@@ -1149,7 +1183,7 @@ pub fn Group::process_commit(
   let psk_secret = @key_schedule.compute_psk_secret(self.suite, psk_pairs)
   let new_secrets = @key_schedule.EpochSecrets::advance(
     self.suite,
-    self.secrets.init_secret,
+    init_secret_for_epoch,
     commit_secret,
     psk_secret,
     new_ctx_bytes,
@@ -1251,4 +1285,203 @@ pub fn Group::decrypt_application(
     _ =>
       raise @types.MlsError("PrivateMessage does not contain Application data")
   }
+}
+
+///|
+/// Extract the `external_pub` extension (ExtensionType = 4) from GroupInfo extensions.
+pub fn extract_external_pub_extension(
+  extensions : Array[@types.Extension],
+) -> Bytes? {
+  for ext in extensions {
+    if ext.extension_type == @types.EXT_EXTERNAL_PUB {
+      return Some(ext.extension_data)
+    }
+  }
+  None
+}
+
+///|
+/// RFC 9420 §12.4.3.2 External Join: join a group solely from a signed `GroupInfo`
+/// (with `external_pub` and `ratchet_tree`), producing both the joined `Group` and
+/// the `PublicMessage(Commit)` with `Sender::NewMemberCommit` to broadcast to existing members.
+pub fn Group::join_external(
+  group_info : @types.GroupInfo,
+  identity : Bytes,
+  seed : Bytes,
+  leaf_secret_seed : Bytes,
+  hpke_seed : Bytes,
+  external_tree~ : Bytes? = None,
+) -> (Group, @types.MLSMessage) raise @types.MlsError {
+  let suite = @types.CipherSuite::from_u16(
+    group_info.group_context.cipher_suite,
+  )
+  let ext_pub = match extract_external_pub_extension(group_info.extensions) {
+    Some(pk) => pk
+    None =>
+      raise @types.MlsError("GroupInfo missing external_pub extension (type 4)")
+  }
+  let base_tree = match extract_ratchet_tree_extension(group_info.extensions) {
+    Some(t) => t
+    None =>
+      match external_tree {
+        Some(raw) => @tree.RatchetTree::decode(raw)
+        None =>
+          raise @types.MlsError(
+            "GroupInfo missing ratchet_tree extension and no external tree supplied",
+          )
+      }
+  }
+  if !@crypto.constant_time_eq(
+      base_tree.tree_hash(suite),
+      group_info.group_context.tree_hash,
+    ) {
+    raise @types.MlsError("GroupInfo tree_hash mismatch")
+  }
+  base_tree.verify_parent_hashes(suite)
+  base_tree.verify_all_leaf_signatures(suite, group_info.group_context.group_id)
+  let signer_pub = base_tree.leaf_signature_key(group_info.signer)
+  let gi_tbs = @codec.encode_group_info_tbs(group_info)
+  if !@crypto.verify_with_label(
+      suite,
+      signer_pub,
+      "GroupInfoTBS",
+      gi_tbs,
+      group_info.signature,
+    ) {
+    raise @types.MlsError("GroupInfo signature verification failed")
+  }
+
+  let eph = @crypto.deterministic_bytes(
+    suite,
+    hpke_seed,
+    "ext-init-eph",
+    suite.kem_secret_len(),
+  )
+  let (kem_output, init_secret_ext) = @crypto.hpke_export_base_s(
+    suite,
+    ext_pub,
+    eph,
+    b"MLS 1.0 external init secret",
+    suite.hash_len(),
+  )
+
+  let kp_bundle = generate_key_package(suite, identity, seed)
+  let working_tree = base_tree.copy()
+  let assigned_leaf = working_tree.add_leaf(kp_bundle.key_package.leaf_node)
+  let priv_init = @tree.PrivateTreeState::new(
+    assigned_leaf,
+    kp_bundle.encryption_priv,
+    kp_bundle.signature_priv,
+  )
+  let new_epoch = group_info.group_context.epoch + 1UL
+  let provisional_ctx_builder = fn(th : Bytes) -> Bytes raise @types.MlsError {
+    @codec.encode_group_context_bytes({
+      version: @types.PROTOCOL_VERSION_MLS10,
+      cipher_suite: suite.to_u16(),
+      group_id: group_info.group_context.group_id,
+      epoch: new_epoch,
+      tree_hash: th,
+      confirmed_transcript_hash: group_info.group_context.confirmed_transcript_hash,
+      extensions: group_info.group_context.extensions,
+    })
+  }
+  let leaf_secret = @crypto.deterministic_bytes(
+    suite,
+    leaf_secret_seed,
+    "ext-commit-ls-\{new_epoch}",
+    suite.hash_len(),
+  )
+  let created = working_tree.create_update_path(
+    suite,
+    group_info.group_context.group_id,
+    priv_init,
+    leaf_secret,
+    hpke_seed,
+    [],
+    provisional_ctx_builder,
+  )
+  let commit : @types.Commit = {
+    proposals: [Proposal(ExternalInit(kem_output))],
+    path: Some(created.update_path),
+  }
+  let fc : @types.FramedContent = {
+    group_id: group_info.group_context.group_id,
+    epoch: group_info.group_context.epoch,
+    sender: NewMemberCommit,
+    authenticated_data: b"",
+    body: Commit(commit),
+  }
+  let tbs = @codec.encode_framed_content_tbs(
+    @types.WireFormat::PublicMessage,
+    fc,
+    Some(group_info.group_context),
+  )
+  let commit_sig = @crypto.sign_with_label(
+    suite,
+    kp_bundle.signature_priv,
+    "FramedContentTBS",
+    tbs,
+  )
+  let interim_before = @key_schedule.compute_interim_transcript_hash(
+    suite,
+    group_info.group_context.confirmed_transcript_hash,
+    group_info.confirmation_tag,
+  )
+  let new_confirmed_th = @key_schedule.compute_confirmed_transcript_hash(
+    suite,
+    interim_before,
+    @types.WireFormat::PublicMessage,
+    fc,
+    commit_sig,
+  )
+  let new_tree_hash = created.new_tree.tree_hash(suite)
+  let new_context : @types.GroupContext = {
+    version: @types.PROTOCOL_VERSION_MLS10,
+    cipher_suite: suite.to_u16(),
+    group_id: group_info.group_context.group_id,
+    epoch: new_epoch,
+    tree_hash: new_tree_hash,
+    confirmed_transcript_hash: new_confirmed_th,
+    extensions: group_info.group_context.extensions,
+  }
+  let new_secrets = @key_schedule.EpochSecrets::advance(
+    suite,
+    init_secret_ext,
+    created.commit_secret,
+    @crypto.zeros(suite.hash_len()),
+    @codec.encode_group_context_bytes(new_context),
+  )
+  let confirmation_tag = @key_schedule.compute_confirmation_tag(
+    suite,
+    new_secrets.confirmation_key,
+    new_confirmed_th,
+  )
+  let new_interim_th = @key_schedule.compute_interim_transcript_hash(
+    suite, new_confirmed_th, confirmation_tag,
+  )
+  let ext_commit_msg = @types.MLSMessage::PublicMessage({
+    content: fc,
+    auth: { signature: commit_sig, confirmation_tag: Some(confirmation_tag), },
+    membership_tag: None,
+  })
+  let res_psks : Map[UInt64, Bytes] = Map([])
+  res_psks[new_epoch] = new_secrets.resumption_psk
+  let joined : Group = {
+    suite,
+    context: new_context,
+    ratchet_tree: created.new_tree,
+    priv_state: created.new_private_state,
+    secrets: new_secrets,
+    secret_tree: @secret_tree.SecretTree::new(
+      suite,
+      new_secrets.encryption_secret,
+      created.new_tree.n_leaves(),
+    ),
+    interim_transcript_hash: new_interim_th,
+    pending_proposals: Map([]),
+    pending_update_privs: Map([]),
+    external_psks: Map([]),
+    resumption_psks: res_psks,
+  }
+  (joined, ext_commit_msg)
 }

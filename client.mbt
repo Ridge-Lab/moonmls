@@ -3,7 +3,7 @@
 
 ///|
 /// A newly generated KeyPackage together with its corresponding private keys.
-pub struct KeyPackageBundle {
+pub(all) struct KeyPackageBundle {
   key_package : @types.KeyPackage
   init_priv : Bytes
   encryption_priv : Bytes

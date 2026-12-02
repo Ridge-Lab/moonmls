@@ -1,0 +1,18 @@
+import {
+  "Ridge-Lab/moonmls",
+  "Ridge-Lab/moonmls/types",
+  "Ridge-Lab/moonmls/treemath",
+  "Ridge-Lab/moonmls/codec",
+  "Ridge-Lab/moonmls/crypto",
+  "Ridge-Lab/moonmls/secret_tree",
+  "Ridge-Lab/moonmls/key_schedule",
+  "Ridge-Lab/moonmls/tree",
+  "Ridge-Lab/moonmls/framing",
+  "moonbitlang/core/json",
+}
+
+pkgtype(kind: "foreign_library")
+
+options(
+  link: { "js": { "format": "esm" } },
+)

@@ -2,6 +2,12 @@
 
 All notable changes to `Ridge-Lab/moonmls` are documented in this file.
 
+## [0.2.1] - 2026-12-03
+
+### Security & Reliability
+- **Atomic `PrivateMessage` ratchet consumption**: Added read-only `SecretTree::peek_key_nonce_for_generation` and updated `framing::unprotect_private_message` to authenticate AEAD ciphertext, all-zero padding, and `FramedContentTBS` signature *before* committing generation consumption and root/parent secret erasure, preventing tampered packets from burning legitimate message generations (DoS) while preserving immediate post-authentication Forward Secrecy.
+- Synchronized scope version references in `docs/RFC9420_CONFORMANCE.md`.
+
 ## [0.2.0] - 2026-12-03
 
 ### Security & Forward Secrecy Hardening (RFC 9420 §9.2, §16.4)

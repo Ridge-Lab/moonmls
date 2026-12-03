@@ -21,12 +21,12 @@ This document tracks `Ridge-Lab/moonmls` conformance against IETF **RFC 9420** (
 
 ## Explicit Scope Boundaries (Honest Engineering Disclosure)
 
-1. **CipherSuites `0x0005` (P-521) and `0x0007` (P-384) are out of scope in `0.1.0`**:
+1. **CipherSuites `0x0005` (P-521) and `0x0007` (P-384) are out of scope in `0.2.x`**:
    - `cc06b/mooncry@0.95.0` provides X25519, X448, P-256, Ed25519, Ed448, ECDSA P-256, AES-128/256-GCM, ChaCha20-Poly1305, SHA-256, and SHA-512, which cover RFC 9420 **CS1, CS2, CS3, CS4, and CS6**.
    - P-384 and P-521 elliptic curve primitives are not yet provided by `mooncry`, so CS5 and CS7 return an explicit `MlsError("unsupported cipher suite ...")` and are transparently reported as `skipped(CS5/7)` in `verify_ietf_vectors.mjs`.
 2. **X.509 Certificate Chain Validation**:
    - `X509` credentials are fully encoded/decoded on the wire and carried in `LeafNode` / `TranscriptHash` signatures, while PKI root-CA chain validation is left to the host application.
 3. **External Proposals (`Sender::External`) & Branch/ReInit Higher-Level Orchestration**:
-   - `ReInit` and `ExternalInit` wire structures are fully supported (`messages.json` 300/300) and `ExternalInit` / `NewMemberCommit` is fully executable via `Group::join_external`. Application-level `ReInit` group migration orchestration and `ExternalSenders` policy hooks are planned for `0.2.0`.
+   - `ReInit` and `ExternalInit` wire structures are fully supported (`messages.json` 300/300) and `ExternalInit` / `NewMemberCommit` is fully executable via `Group::join_external`. Application-level `ReInit` group migration orchestration and `ExternalSenders` policy hooks are planned for `0.3.0`.
 4. **Entropy Source**:
    - Core MoonBit functions accept caller-provided seed/reuse-guard byte buffers to stay pure and target-independent across `wasm-gc`, `wasm`, `js`, and `native`. Production deployments must pass cryptographically secure random bytes (e.g., Web Crypto `crypto.getRandomValues`, Node `crypto.randomBytes`, or OS CSPRNG).

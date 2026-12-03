@@ -81,9 +81,18 @@ test "tampered ciphertext, AAD, sender_data, and non-zero padding are rejected" 
     },
   )
 
-  // 4. Original valid message STILL succeeds (failed attempts did NOT corrupt ratchet state!).
-  // Wait: note that if ciphertext tamper happened after sender_data decrypted gen 0,
-  // gen 0 was consumed in bad_ct; let's verify a fresh gen 1 message still decrypts cleanly!
+  // 4. Original valid gen-0 message STILL decrypts cleanly (tampered packets did NOT burn gen 0!),
+  //    and immediately afterwards gen 0 is erased so replaying it fails!
+  assert_eq(bob.decrypt_application(msg).plaintext, b"confidential payload")
+  assert_false(bob.forward_secrecy_audit().secret_tree_root_present)
+  assert_true(
+    try {
+      ignore(bob.decrypt_application(msg))
+      false
+    } catch {
+      _ => true
+    },
+  )
   let msg2 = alice.encrypt_application(
     b"second valid payload",
     authenticated_data=b"meta-ok",

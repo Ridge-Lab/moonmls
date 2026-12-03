@@ -275,7 +275,9 @@ pub fn unprotect_private_message(
     msg.encrypted_sender_data,
   )
   let sender_data = @codec.decode_sender_data(sd_plain)
-  let kn = secret_tree.key_nonce_for_generation(
+  // Peek candidate key/nonce without mutating SecretTree until AEAD, zero-padding,
+  // and FramedContentTBS signature ALL verify (prevents tampered packets from burning keys).
+  let kn = secret_tree.peek_key_nonce_for_generation(
     sender_data.leaf_index,
     msg.content_type,
     sender_data.generation,
@@ -325,6 +327,14 @@ pub fn unprotect_private_message(
     ) {
     raise @types.MlsError("PrivateMessage signature verification failed")
   }
+  // Authentication succeeded: commit consumption & erase root/parent/generation secrets (RFC 9420 §9.2).
+  ignore(
+    secret_tree.key_nonce_for_generation(
+      sender_data.leaf_index,
+      msg.content_type,
+      sender_data.generation,
+    ),
+  )
   (
     { wire_format: @types.WireFormat::PrivateMessage, content, auth, },
     sender_data,

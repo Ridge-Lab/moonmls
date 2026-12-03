@@ -130,6 +130,57 @@ pub fn HashRatchet::key_nonce_for_generation(
 }
 
 ///|
+/// Pure read-only lookup of the key/nonce for `generation` without mutating
+/// this ratchet (used by AEAD/signature verification before committing erasure).
+pub fn HashRatchet::peek_key_nonce_for_generation(
+  self : HashRatchet,
+  generation : UInt32,
+) -> RatchetKeyNonce raise @types.MlsError {
+  if generation < self.next_generation {
+    match self.out_of_order.get(generation) {
+      Some(kn) => return kn
+      None =>
+        raise @types.MlsError(
+          "ratchet generation \{generation} already consumed or expired",
+        )
+    }
+  }
+  let distance = generation - self.next_generation
+  if distance > self.max_forward_distance {
+    raise @types.MlsError(
+      "ratchet generation \{generation} exceeds max forward distance \{self.max_forward_distance}",
+    )
+  }
+  let mut cur_sec = self.secret
+  let mut cur_gen = self.next_generation
+  while cur_gen < generation {
+    cur_sec = @crypto.derive_tree_secret(
+      self.suite,
+      cur_sec,
+      "secret",
+      cur_gen,
+      self.suite.hash_len(),
+    )
+    cur_gen = cur_gen + 1U
+  }
+  let nonce = @crypto.derive_tree_secret(
+    self.suite,
+    cur_sec,
+    "nonce",
+    cur_gen,
+    self.suite.aead_nonce_len(),
+  )
+  let key = @crypto.derive_tree_secret(
+    self.suite,
+    cur_sec,
+    "key",
+    cur_gen,
+    self.suite.aead_key_len(),
+  )
+  { key, nonce, generation: cur_gen, }
+}
+
+///|
 /// Return the number of unconsumed out-of-order keys currently buffered by this ratchet.
 pub fn HashRatchet::out_of_order_count(self : HashRatchet) -> Int32 {
   self.out_of_order.length()
@@ -296,6 +347,78 @@ pub fn SecretTree::next_key_nonce(
   content_type : @types.ContentType,
 ) -> RatchetKeyNonce raise @types.MlsError {
   self.get_ratchet(leaf_index, content_type).next_key_nonce()
+}
+
+///|
+fn SecretTree::peek_node_secret(
+  self : SecretTree,
+  node : UInt32,
+) -> Bytes raise @types.MlsError {
+  let idx = node.reinterpret_as_int()
+  match self.nodes[idx] {
+    Some(sec) => sec
+    None =>
+      match @treemath.parent(node, self.n_leaves) {
+        None => raise @types.MlsError("secret tree root secret missing")
+        Some(p) => {
+          let parent_sec = self.peek_node_secret(p)
+          let left_node = match @treemath.left(p) {
+            Some(l) => l
+            None => raise @types.MlsError("internal tree math error")
+          }
+          let label = if node == left_node { b"left" } else { b"right" }
+          @crypto.expand_with_label(
+            self.suite,
+            parent_sec,
+            "tree",
+            label,
+            self.suite.hash_len(),
+          )
+        }
+      }
+  }
+}
+
+///|
+/// Pure read-only lookup of the receiving key/nonce for `(leaf_index, content_type, generation)`
+/// without mutating tree nodes or advancing ratchets. Call `key_nonce_for_generation`
+/// immediately after message authentication succeeds to commit forward-secret erasure.
+pub fn SecretTree::peek_key_nonce_for_generation(
+  self : SecretTree,
+  leaf_index : UInt32,
+  content_type : @types.ContentType,
+  generation : UInt32,
+) -> RatchetKeyNonce raise @types.MlsError {
+  let li = leaf_index.reinterpret_as_int()
+  if li < 0 || leaf_index >= self.n_leaves {
+    raise @types.MlsError("leaf index \{leaf_index} out of bounds")
+  }
+  let existing = match content_type {
+    Application => self.application_ratchets[li]
+    Proposal | Commit => self.handshake_ratchets[li]
+  }
+  match existing {
+    Some(r) => r.peek_key_nonce_for_generation(generation)
+    None => {
+      let leaf_sec = self.peek_node_secret(@treemath.leaf_to_node(leaf_index))
+      let label = match content_type {
+        Application => "application"
+        Proposal | Commit => "handshake"
+      }
+      let init_sec = @crypto.expand_with_label(
+        self.suite,
+        leaf_sec,
+        label,
+        b"",
+        self.suite.hash_len(),
+      )
+      HashRatchet::new(
+        self.suite,
+        init_sec,
+        max_forward_distance=self.max_forward_distance,
+      ).peek_key_nonce_for_generation(generation)
+    }
+  }
 }
 
 ///|

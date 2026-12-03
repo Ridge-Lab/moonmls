@@ -136,9 +136,9 @@ def main() -> int:
         for target in args.targets:
             steps.append(run_step(f"moon_test_{target}", ["moon", "test", "--target", target, "--deny-warn"], run_dir))
 
-        # Run all 3 cross-backend examples on the first non-js target (or js).
+        # Run all 4 cross-backend examples on the first non-js target (or js).
         example_target = "wasm-gc" if "wasm-gc" in args.targets else args.targets[0]
-        for ex in ["examples/basic", "examples/group_lifecycle", "examples/ciphersuites"]:
+        for ex in ["examples/basic", "examples/group_lifecycle", "examples/ciphersuites", "examples/join_validation"]:
             ex_name = ex.replace("/", "_")
             steps.append(run_step(f"run_{ex_name}", ["moon", "run", "--target", example_target, ex], run_dir))
 

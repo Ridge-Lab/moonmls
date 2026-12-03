@@ -48,6 +48,8 @@ pub struct RatchetTree {
   nodes : Array[@types.TreeNode?]
 }
 pub fn RatchetTree::add_leaf(Self, @types.LeafNode) -> UInt32 raise @types.MlsError
+pub fn RatchetTree::contains_encryption_key(Self, Bytes) -> Bool
+pub fn RatchetTree::contains_signature_key(Self, Bytes) -> Bool
 pub fn RatchetTree::copy(Self) -> Self
 pub fn RatchetTree::create_update_path(Self, @types.CipherSuite, Bytes, PrivateTreeState, Bytes, Bytes, Array[UInt32], (Bytes) -> Bytes raise @types.MlsError) -> CreatedUpdatePath raise @types.MlsError
 pub fn RatchetTree::decode(Bytes) -> Self raise @types.MlsError
@@ -71,6 +73,7 @@ pub fn RatchetTree::to_truncated_nodes(Self) -> Array[@types.TreeNode?]
 pub fn RatchetTree::tree_hash(Self, @types.CipherSuite) -> Bytes raise @types.MlsError
 pub fn RatchetTree::update_leaf(Self, UInt32, @types.LeafNode) -> Unit raise @types.MlsError
 pub fn RatchetTree::verify_all_leaf_signatures(Self, @types.CipherSuite, Bytes) -> Unit raise @types.MlsError
+pub fn RatchetTree::verify_key_uniqueness(Self) -> Unit raise @types.MlsError
 pub fn RatchetTree::verify_parent_hashes(Self, @types.CipherSuite) -> Unit raise @types.MlsError
 
 // Type aliases

@@ -181,6 +181,32 @@ function main() {
     return `root erased on sender & receiver, cached=0, replay rejected`;
   });
 
+  check('fault-13: duplicate KeyPackage re-add across epochs rejected (RFC 9420 §12.1.1)', () => {
+    const dupAlice = mls.session_create(1, 'dup-room', 'alice', 'b1'.repeat(32));
+    const dupBob = JSON.parse(mls.gen_key_package_json(1, 'bob', 'b2'.repeat(32)));
+    const okAdd = JSON.parse(mls.session_commit_add(dupAlice, dupBob.key_package_hex, 'b3'.repeat(32)));
+    if (!okAdd.ok) throw new Error(`initial add failed: ${okAdd.error}`);
+    const dupAdd = JSON.parse(mls.session_commit_add(dupAlice, dupBob.key_package_hex, 'b4'.repeat(32)));
+    if (dupAdd.ok) throw new Error('accepted duplicate KeyPackage re-add!');
+    const snap = JSON.parse(mls.session_inspect(dupAlice));
+    if (snap.epoch !== 1 || snap.member_count !== 2) {
+      throw new Error(`state mutated after rejected duplicate add: epoch=${snap.epoch}, members=${snap.member_count}`);
+    }
+    return `rejected (${dupAdd.error}), state preserved at epoch=1 members=2`;
+  });
+
+  check('fault-14: replayed KeyPackage after member removal rejected (RFC 9420 §12.1.1 / §16.4)', () => {
+    const repAlice = mls.session_create(1, 'rep-room', 'alice', 'c1'.repeat(32));
+    const repBob = JSON.parse(mls.gen_key_package_json(1, 'bob', 'c2'.repeat(32)));
+    const okAdd = JSON.parse(mls.session_commit_add(repAlice, repBob.key_package_hex, 'c3'.repeat(32)));
+    if (!okAdd.ok) throw new Error(okAdd.error);
+    const okRem = JSON.parse(mls.session_commit_remove(repAlice, 1, 'c4'.repeat(32)));
+    if (!okRem.ok) throw new Error(okRem.error);
+    const replayAdd = JSON.parse(mls.session_commit_add(repAlice, repBob.key_package_hex, 'c5'.repeat(32)));
+    if (replayAdd.ok) throw new Error('accepted replayed KeyPackage after removal!');
+    return `rejected (${replayAdd.error})`;
+  });
+
   const passed = cases.filter((c) => c.passed).length;
   const failed = cases.length - passed;
   console.log(`\nFAULT INJECTION SUMMARY: ${passed}/${cases.length} passed, ${failed} failed`);

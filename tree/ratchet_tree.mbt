@@ -393,6 +393,100 @@ pub fn RatchetTree::verify_all_leaf_signatures(
 }
 
 ///|
+/// Return `true` iff any non-blank node (Leaf or Parent) in this tree holds `key` as its `encryption_key`.
+pub fn RatchetTree::contains_encryption_key(
+  self : RatchetTree,
+  key : Bytes,
+) -> Bool {
+  for item in self.nodes {
+    match item {
+      Some(Leaf(l)) =>
+        if @crypto.constant_time_eq(l.encryption_key, key) {
+          return true
+        }
+      Some(Parent(p)) =>
+        if @crypto.constant_time_eq(p.encryption_key, key) {
+          return true
+        }
+      None => ()
+    }
+  }
+  false
+}
+
+///|
+/// Return `true` iff any non-blank LeafNode in this tree holds `key` as its `signature_key`.
+pub fn RatchetTree::contains_signature_key(
+  self : RatchetTree,
+  key : Bytes,
+) -> Bool {
+  let n = self.n_leaves().reinterpret_as_int()
+  for li = 0; li < n; li = li + 1 {
+    match self.leaf_at(li.reinterpret_as_uint()) {
+      Some(l) =>
+        if @crypto.constant_time_eq(l.signature_key, key) {
+          return true
+        }
+      None => ()
+    }
+  }
+  false
+}
+
+///|
+/// RFC 9420 §7.3 Verify key uniqueness across the entire RatchetTree:
+/// - Every non-blank node (Leaf or Parent) has a distinct, non-empty `encryption_key`.
+/// - Every non-blank LeafNode has a distinct, non-empty `signature_key`.
+pub fn RatchetTree::verify_key_uniqueness(
+  self : RatchetTree,
+) -> Unit raise @types.MlsError {
+  let enc_keys : Map[Bytes, UInt32] = Map([])
+  let sig_keys : Map[Bytes, UInt32] = Map([])
+  for i = 0; i < self.nodes.length(); i = i + 1 {
+    let node_idx = i.reinterpret_as_uint()
+    match self.nodes[i] {
+      None => ()
+      Some(Parent(p)) => {
+        if p.encryption_key.length() == 0 {
+          raise @types.MlsError(
+            "empty parent encryption_key at node \{node_idx}",
+          )
+        }
+        match enc_keys.get(p.encryption_key) {
+          Some(prev) =>
+            raise @types.MlsError(
+              "duplicate encryption_key at nodes \{prev} and \{node_idx} (RFC 9420 §7.3)",
+            )
+          None => enc_keys[p.encryption_key] = node_idx
+        }
+      }
+      Some(Leaf(l)) => {
+        if l.encryption_key.length() == 0 {
+          raise @types.MlsError("empty leaf encryption_key at node \{node_idx}")
+        }
+        if l.signature_key.length() == 0 {
+          raise @types.MlsError("empty leaf signature_key at node \{node_idx}")
+        }
+        match enc_keys.get(l.encryption_key) {
+          Some(prev) =>
+            raise @types.MlsError(
+              "duplicate encryption_key at nodes \{prev} and \{node_idx} (RFC 9420 §7.3)",
+            )
+          None => enc_keys[l.encryption_key] = node_idx
+        }
+        match sig_keys.get(l.signature_key) {
+          Some(prev) =>
+            raise @types.MlsError(
+              "duplicate leaf signature_key at nodes \{prev} and \{node_idx} (RFC 9420 §7.3)",
+            )
+          None => sig_keys[l.signature_key] = node_idx
+        }
+      }
+    }
+  }
+}
+
+///|
 /// RFC 9420 §12.1.1 Apply an Add proposal's LeafNode to the tree, returning the assigned leaf index.
 pub fn RatchetTree::add_leaf(
   self : RatchetTree,

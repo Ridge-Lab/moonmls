@@ -127,7 +127,12 @@ pub fn verify_key_package(
     )
   }
   match kp.leaf_node.leaf_node_source {
-    KeyPackage(_) => ()
+    KeyPackage(lt) =>
+      if lt.not_before > lt.not_after {
+        raise @types.MlsError(
+          "KeyPackage lifetime not_before exceeds not_after (RFC 9420 §7.3)",
+        )
+      }
     _ =>
       raise @types.MlsError(
         "KeyPackage leaf_node_source must be key_package (1)",

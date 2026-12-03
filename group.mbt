@@ -54,6 +54,8 @@ pub struct Group {
   pending_update_privs : Map[Bytes, Bytes]
   external_psks : Map[Bytes, Bytes]
   resumption_psks : Map[UInt64, Bytes]
+  consumed_kp_refs : Map[Bytes, Bool]
+  consumed_init_keys : Map[Bytes, Bool]
 }
 
 ///|
@@ -141,6 +143,8 @@ pub fn Group::create(
     pending_update_privs: Map([]),
     external_psks: Map([]),
     resumption_psks: res_psks,
+    consumed_kp_refs: Map([]),
+    consumed_init_keys: Map([]),
   }
 }
 
@@ -333,13 +337,14 @@ pub fn Group::join_from_welcome(
           )
       }
   }
-  // Verify tree hash, parent hashes, and leaf signatures (RFC 9420 §12.4.3.1).
+  // Verify tree hash, parent hashes, leaf signatures, and key uniqueness (RFC 9420 §7.3, §12.4.3.1).
   let computed_th = ratchet_tree.tree_hash(suite)
   if !@crypto.constant_time_eq(computed_th, gi.group_context.tree_hash) {
     raise @types.MlsError("Welcome ratchet tree hash mismatch")
   }
   ratchet_tree.verify_parent_hashes(suite)
   ratchet_tree.verify_all_leaf_signatures(suite, gi.group_context.group_id)
+  ratchet_tree.verify_key_uniqueness()
 
   // Verify GroupInfo signature & confirmation_tag.
   let signer_pub = ratchet_tree.leaf_signature_key(gi.signer)
@@ -432,6 +437,11 @@ pub fn Group::join_from_welcome(
     gi.group_context.epoch,
     secrets.resumption_psk,
   )
+  // Record the joiner's own KeyPackageRef and init_key as consumed so it can never be re-added.
+  let consumed_kp_refs : Map[Bytes, Bool] = Map([])
+  consumed_kp_refs[key_package_ref(suite, kp_bundle.key_package)] = true
+  let consumed_init_keys : Map[Bytes, Bool] = Map([])
+  consumed_init_keys[kp_bundle.key_package.init_key] = true
   // Forward Secrecy (RFC 9420 §16.4): erase single-use KeyPackage init_priv after Welcome join.
   kp_bundle.init_priv = b""
   {
@@ -446,6 +456,8 @@ pub fn Group::join_from_welcome(
     pending_update_privs: Map([]),
     external_psks: psk_copy,
     resumption_psks: res_psks,
+    consumed_kp_refs,
+    consumed_init_keys,
   }
 }
 
@@ -511,6 +523,30 @@ fn Group::wrap_handshake(
 }
 
 ///|
+fn Group::validate_staged_proposal_early(
+  self : Group,
+  proposal : @types.Proposal,
+) -> Unit raise @types.MlsError {
+  match proposal {
+    Add(kp) => {
+      verify_key_package(self.suite, kp)
+      let kpref = key_package_ref(self.suite, kp)
+      if self.consumed_kp_refs.contains(kpref) {
+        raise @types.MlsError(
+          "duplicate or replayed KeyPackage rejected (RFC 9420 §12.1.1)",
+        )
+      }
+      if self.consumed_init_keys.contains(kp.init_key) {
+        raise @types.MlsError(
+          "duplicate or replayed KeyPackage init_key rejected (RFC 9420 §12.2)",
+        )
+      }
+    }
+    _ => ()
+  }
+}
+
+///|
 /// Create and locally stage a Proposal message (Add, Update, Remove, PSK, or GroupContextExtensions).
 pub fn Group::propose(
   self : Group,
@@ -518,6 +554,7 @@ pub fn Group::propose(
   reuse_guard~ : Bytes = b"\x00\x00\x00\x00",
   encrypted~ : Bool = false,
 ) -> (@types.MLSMessage, Bytes) raise @types.MlsError {
+  self.validate_staged_proposal_early(proposal)
   let (msg, ac) = self.wrap_handshake(
     Proposal(proposal),
     None,
@@ -588,6 +625,7 @@ pub fn Group::stage_proposal(
     Proposal(p) => p
     _ => raise @types.MlsError("expected Proposal message")
   }
+  self.validate_staged_proposal_early(prop)
   let pref = proposal_ref(self.suite, ac)
   self.pending_proposals[pref] = (prop, ac.content.sender)
   pref
@@ -650,6 +688,8 @@ fn Group::unprotect_handshake(
 priv struct AppliedProposals {
   tree_after : @tree.RatchetTree
   added_kps : Array[(@types.KeyPackage, UInt32)]
+  added_kp_refs : Array[Bytes]
+  added_init_keys : Array[Bytes]
   psk_ids : Array[@types.PreSharedKeyID]
   new_extensions : Array[@types.Extension]
   path_required : Bool
@@ -658,18 +698,108 @@ priv struct AppliedProposals {
 
 ///|
 /// Apply a resolved proposal list in RFC 9420 §12.4.2 canonical order:
-/// Updates -> Removes -> Adds -> PSKs -> GroupContextExtensions.
+/// Updates -> Removes -> Adds -> PSKs -> GroupContextExtensions,
+/// enforcing RFC 9420 §7.3, §12.1.1–§12.1.3, and §12.2 key uniqueness,
+/// single-use KeyPackage replay rejection, and proposal-list validity rules.
 fn apply_proposals(
   suite : @types.CipherSuite,
   base_tree : @tree.RatchetTree,
   base_extensions : Array[@types.Extension],
   group_id : Bytes,
   my_leaf : UInt32,
+  committer_leaf : UInt32?,
+  consumed_kp_refs : Map[Bytes, Bool],
+  consumed_init_keys : Map[Bytes, Bool],
   resolved : Array[(@types.Proposal, @types.Sender)],
 ) -> AppliedProposals raise @types.MlsError {
   let next_tree = base_tree.copy()
   let mut path_required = resolved.length() == 0
   let mut updated_self_enc_pub : Bytes? = None
+
+  // Pre-scan proposal-list structural invariants (RFC 9420 §12.2).
+  let updated_leaves : Map[UInt32, Bool] = Map([])
+  let removed_leaves : Map[UInt32, Bool] = Map([])
+  let seen_psk_bytes : Map[Bytes, Bool] = Map([])
+  let mut gce_count = 0
+  let mut ext_init_count = 0
+  for item in resolved {
+    let (prop, sender) = item
+    match prop {
+      Update(_) => {
+        let li = match sender {
+          Member(idx) => idx
+          _ => raise @types.MlsError("Update proposal sender must be a Member")
+        }
+        match committer_leaf {
+          Some(cl) =>
+            if li == cl {
+              raise @types.MlsError(
+                "Commit MUST NOT include committer's own Update proposal (RFC 9420 §12.2)",
+              )
+            }
+          None => ()
+        }
+        if updated_leaves.contains(li) {
+          raise @types.MlsError(
+            "duplicate Update proposal for leaf \{li} in same Commit (RFC 9420 §12.2)",
+          )
+        }
+        updated_leaves[li] = true
+      }
+      Remove(removed) => {
+        match committer_leaf {
+          Some(cl) =>
+            if removed == cl {
+              raise @types.MlsError(
+                "Commit MUST NOT include Remove targeting committer (RFC 9420 §12.2)",
+              )
+            }
+          None => ()
+        }
+        if removed_leaves.contains(removed) {
+          raise @types.MlsError(
+            "duplicate Remove proposal for leaf \{removed} in same Commit (RFC 9420 §12.2)",
+          )
+        }
+        removed_leaves[removed] = true
+      }
+      GroupContextExtensions(_) => {
+        gce_count = gce_count + 1
+        if gce_count > 1 {
+          raise @types.MlsError(
+            "multiple GroupContextExtensions proposals in same Commit (RFC 9420 §12.2)",
+          )
+        }
+      }
+      PreSharedKey(id) => {
+        let w = @codec.Writer::new()
+        @codec.encode_psk_id(w, id)
+        let key_bytes = w.to_bytes()
+        if seen_psk_bytes.contains(key_bytes) {
+          raise @types.MlsError(
+            "duplicate PreSharedKey proposal in same Commit (RFC 9420 §12.2)",
+          )
+        }
+        seen_psk_bytes[key_bytes] = true
+      }
+      ExternalInit(_) => {
+        ext_init_count = ext_init_count + 1
+        if committer_leaf is Some(_) || ext_init_count > 1 {
+          raise @types.MlsError(
+            "ExternalInit proposal is only valid once in a NewMemberCommit (RFC 9420 §12.2)",
+          )
+        }
+      }
+      _ => ()
+    }
+  }
+  for li, _ in updated_leaves {
+    if removed_leaves.contains(li) {
+      raise @types.MlsError(
+        "Commit MUST NOT contain both Update and Remove for leaf \{li} (RFC 9420 §12.2)",
+      )
+    }
+  }
 
   // 1. Updates
   for item in resolved {
@@ -679,6 +809,26 @@ fn apply_proposals(
         let li = match sender {
           Member(idx) => idx
           _ => raise @types.MlsError("Update proposal sender must be a Member")
+        }
+        match leaf.leaf_node_source {
+          Update => ()
+          _ =>
+            raise @types.MlsError(
+              "Update proposal leaf_node_source must be update (2) (RFC 9420 §12.1.2)",
+            )
+        }
+        let prev_leaf = match next_tree.leaf_at(li) {
+          Some(l) => l
+          None =>
+            raise @types.MlsError("Update proposal targets blank leaf \{li}")
+        }
+        if @crypto.constant_time_eq(
+            leaf.encryption_key,
+            prev_leaf.encryption_key,
+          ) {
+          raise @types.MlsError(
+            "Update proposal must rotate to a fresh encryption_key (RFC 9420 §12.1.2)",
+          )
         }
         @tree.verify_leaf_signature(suite, leaf, Some(group_id), Some(li))
         next_tree.update_leaf(li, leaf)
@@ -696,6 +846,11 @@ fn apply_proposals(
     let (prop, _) = item
     match prop {
       Remove(removed) => {
+        if next_tree.leaf_at(removed) is None {
+          raise @types.MlsError(
+            "Remove proposal targets blank or out-of-range leaf \{removed} (RFC 9420 §12.1.3)",
+          )
+        }
         next_tree.remove_leaf(removed)
         path_required = true
       }
@@ -703,19 +858,57 @@ fn apply_proposals(
     }
   }
 
-  // 3. Adds
+  // 3. Adds — enforce KeyPackage single-use, init_key, encryption_key, and signature_key uniqueness!
   let added_kps : Array[(@types.KeyPackage, UInt32)] = []
+  let added_kp_refs : Array[Bytes] = []
+  let added_init_keys : Array[Bytes] = []
+  let batch_kp_refs : Map[Bytes, Bool] = Map([])
+  let batch_init_keys : Map[Bytes, Bool] = Map([])
   for item in resolved {
     let (prop, _) = item
     match prop {
       Add(kp) => {
         verify_key_package(suite, kp)
+        let kpref = key_package_ref(suite, kp)
+        if consumed_kp_refs.contains(kpref) || batch_kp_refs.contains(kpref) {
+          raise @types.MlsError(
+            "duplicate or replayed KeyPackage rejected (RFC 9420 §12.1.1 / §12.2)",
+          )
+        }
+        if consumed_init_keys.contains(kp.init_key) ||
+          batch_init_keys.contains(kp.init_key) {
+          raise @types.MlsError(
+            "duplicate or replayed KeyPackage init_key rejected (RFC 9420 §12.2)",
+          )
+        }
+        if next_tree.contains_encryption_key(kp.init_key) {
+          raise @types.MlsError(
+            "KeyPackage init_key collides with existing tree encryption_key (RFC 9420 §7.3)",
+          )
+        }
+        if next_tree.contains_encryption_key(kp.leaf_node.encryption_key) {
+          raise @types.MlsError(
+            "duplicate leaf encryption_key rejected on Add (RFC 9420 §7.3)",
+          )
+        }
+        if next_tree.contains_signature_key(kp.leaf_node.signature_key) {
+          raise @types.MlsError(
+            "duplicate leaf signature_key rejected on Add (RFC 9420 §7.3)",
+          )
+        }
+        batch_kp_refs[kpref] = true
+        batch_init_keys[kp.init_key] = true
+        added_kp_refs.push(kpref)
+        added_init_keys.push(kp.init_key)
         let assigned = next_tree.add_leaf(kp.leaf_node)
         added_kps.push((kp, assigned))
       }
       _ => ()
     }
   }
+
+  // Verify full post-proposal tree key uniqueness across all leaves and parents (RFC 9420 §7.3).
+  next_tree.verify_key_uniqueness()
 
   // 4. PSKs
   let psk_ids : Array[@types.PreSharedKeyID] = []
@@ -743,6 +936,8 @@ fn apply_proposals(
   {
     tree_after: next_tree,
     added_kps,
+    added_kp_refs,
+    added_init_keys,
     psk_ids,
     new_extensions,
     path_required,
@@ -785,6 +980,9 @@ pub fn Group::commit(
     self.context.extensions,
     self.context.group_id,
     self.priv_state.leaf_index,
+    Some(self.priv_state.leaf_index),
+    self.consumed_kp_refs,
+    self.consumed_init_keys,
     resolved,
   )
   let excluded_leaves : Array[UInt32] = []
@@ -1048,6 +1246,9 @@ pub fn Group::commit(
     None
   }
 
+  // Verify final post-UpdatePath tree key uniqueness (RFC 9420 §7.3).
+  final_tree.verify_key_uniqueness()
+
   // Transition committer's own group state atomically, retaining only ActiveEpochSecrets.
   self.context = new_context
   self.ratchet_tree = final_tree
@@ -1061,6 +1262,12 @@ pub fn Group::commit(
   self.interim_transcript_hash = new_interim_th
   self.pending_proposals.clear()
   self.pending_update_privs.clear()
+  for kpref in applied.added_kp_refs {
+    self.consumed_kp_refs[kpref] = true
+  }
+  for ik in applied.added_init_keys {
+    self.consumed_init_keys[ik] = true
+  }
   store_resumption_psk_bounded(
     self.resumption_psks,
     new_epoch,
@@ -1121,12 +1328,19 @@ pub fn Group::process_commit(
     }
   }
 
+  let committer_opt : UInt32? = match sender_leaf_res {
+    Ok(li) => Some(li)
+    Err(_) => None
+  }
   let applied = apply_proposals(
     self.suite,
     self.ratchet_tree,
     self.context.extensions,
     self.context.group_id,
     self.priv_state.leaf_index,
+    committer_opt,
+    self.consumed_kp_refs,
+    self.consumed_init_keys,
     resolved,
   )
 
@@ -1149,6 +1363,16 @@ pub fn Group::process_commit(
       let up = match commit.path {
         Some(p) => p
         None => raise @types.MlsError("External Commit requires UpdatePath")
+      }
+      if applied.tree_after.contains_encryption_key(up.leaf_node.encryption_key) {
+        raise @types.MlsError(
+          "External Commit duplicate leaf encryption_key rejected (RFC 9420 §7.3)",
+        )
+      }
+      if applied.tree_after.contains_signature_key(up.leaf_node.signature_key) {
+        raise @types.MlsError(
+          "External Commit duplicate leaf signature_key rejected (RFC 9420 §7.3)",
+        )
       }
       let (ext_priv, _) = self.secrets.external_key_pair()
       let ext_init = @crypto.hpke_export_base_r(
@@ -1275,6 +1499,9 @@ pub fn Group::process_commit(
     final_tree.n_leaves(),
   )
 
+  // Verify final post-UpdatePath tree key uniqueness (RFC 9420 §7.3).
+  final_tree.verify_key_uniqueness()
+
   // Atomic state commit after every cryptographic verification has succeeded.
   // Retain only ActiveEpochSecrets (dropping encryption_secret, epoch_secret, joiner_secret, etc.).
   self.context = new_context
@@ -1285,6 +1512,12 @@ pub fn Group::process_commit(
   self.interim_transcript_hash = new_interim_th
   self.pending_proposals.clear()
   self.pending_update_privs.clear()
+  for kpref in applied.added_kp_refs {
+    self.consumed_kp_refs[kpref] = true
+  }
+  for ik in applied.added_init_keys {
+    self.consumed_init_keys[ik] = true
+  }
   store_resumption_psk_bounded(
     self.resumption_psks,
     new_epoch,
@@ -1412,6 +1645,7 @@ pub fn Group::join_external(
   }
   base_tree.verify_parent_hashes(suite)
   base_tree.verify_all_leaf_signatures(suite, group_info.group_context.group_id)
+  base_tree.verify_key_uniqueness()
   let signer_pub = base_tree.leaf_signature_key(group_info.signer)
   let gi_tbs = @codec.encode_group_info_tbs(group_info)
   if !@crypto.verify_with_label(
@@ -1439,6 +1673,16 @@ pub fn Group::join_external(
   )
 
   let kp_bundle = generate_key_package(suite, identity, seed)
+  if base_tree.contains_encryption_key(
+      kp_bundle.key_package.leaf_node.encryption_key,
+    ) ||
+    base_tree.contains_signature_key(
+      kp_bundle.key_package.leaf_node.signature_key,
+    ) {
+    raise @types.MlsError(
+      "External Join key material collides with existing group member (RFC 9420 §7.3)",
+    )
+  }
   let working_tree = base_tree.copy()
   let assigned_leaf = working_tree.add_leaf(kp_bundle.key_package.leaf_node)
   let priv_init = @tree.PrivateTreeState::new(
@@ -1537,6 +1781,7 @@ pub fn Group::join_external(
     auth: { signature: commit_sig, confirmation_tag: Some(confirmation_tag), },
     membership_tag: None,
   })
+  created.new_tree.verify_key_uniqueness()
   let res_psks : Map[UInt64, Bytes] = Map([])
   store_resumption_psk_bounded(res_psks, new_epoch, new_secrets.resumption_psk)
   let joined : Group = {
@@ -1555,6 +1800,8 @@ pub fn Group::join_external(
     pending_update_privs: Map([]),
     external_psks: Map([]),
     resumption_psks: res_psks,
+    consumed_kp_refs: Map([]),
+    consumed_init_keys: Map([]),
   }
   (joined, ext_commit_msg)
 }

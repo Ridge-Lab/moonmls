@@ -334,3 +334,160 @@ test "Forward Secrecy: consuming a message erases SecretTree root secret on both
     },
   )
 }
+
+///|
+test "Key uniqueness & duplicate join rejection: same-commit, cross-epoch, post-removal, and key collisions (RFC 9420 §7.3, §12.1.1, §12.2)" {
+  let suite = @types.CipherSuite::MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519
+  let alice = @moonmls.Group::create(
+    suite, b"uniq-room", b"alice", b"uniq-seed-alice1",
+  )
+  let bob_kp = @moonmls.generate_key_package(suite, b"bob", b"uniq-seed-bob002")
+  let carol_kp = @moonmls.generate_key_package(
+    suite, b"carol", b"uniq-seed-carol3",
+  )
+
+  // 1. Adding the exact same KeyPackage twice in one Commit MUST fail atomically.
+  assert_true(
+    try {
+      ignore(
+        alice.commit(
+          inline_proposals=[Add(bob_kp.key_package), Add(bob_kp.key_package)],
+          b"uniq-c0-00000001",
+          b"uniq-h0-00000001",
+        ),
+      )
+      false
+    } catch {
+      _ => true
+    },
+  )
+  assert_eq(alice.epoch(), 0UL)
+  assert_eq(alice.member_count(), 1)
+
+  // 2. Normal join of Bob succeeds.
+  let c1 = alice.commit(
+    inline_proposals=[Add(bob_kp.key_package)],
+    b"uniq-c1-00000001",
+    b"uniq-h1-00000001",
+  )
+  let bob = @moonmls.Group::join_from_welcome(c1.welcome.unwrap(), bob_kp)
+  assert_eq(alice.epoch(), 1UL)
+  assert_eq(alice.member_count(), 2)
+  assert_eq(bob.epoch_authenticator(), alice.epoch_authenticator())
+
+  // 3. Re-adding the same KeyPackage in a subsequent epoch MUST fail (both commit & propose).
+  assert_true(
+    try {
+      ignore(
+        alice.commit(
+          inline_proposals=[Add(bob_kp.key_package)],
+          b"uniq-c2-00000001",
+          b"uniq-h2-00000001",
+        ),
+      )
+      false
+    } catch {
+      _ => true
+    },
+  )
+  assert_true(
+    try {
+      ignore(alice.propose(Add(bob_kp.key_package)))
+      false
+    } catch {
+      _ => true
+    },
+  )
+  assert_eq(alice.epoch(), 1UL)
+  assert_eq(alice.member_count(), 2)
+
+  // 4. Even a brand-new KeyPackage with a duplicate signature_key (same seed -> same keys) MUST fail.
+  let bob_kp_same_seed = @moonmls.generate_key_package(
+    suite,
+    b"bob-impersonator",
+    b"uniq-seed-bob002",
+    not_after=4102444801UL,
+  )
+  assert_true(
+    try {
+      ignore(
+        alice.commit(
+          inline_proposals=[Add(bob_kp_same_seed.key_package)],
+          b"uniq-c2-00000002",
+          b"uniq-h2-00000002",
+        ),
+      )
+      false
+    } catch {
+      _ => true
+    },
+  )
+
+  // 5. Inverted KeyPackage lifetime (not_before > not_after) MUST fail verification.
+  let bad_lt = @moonmls.generate_key_package(
+    suite,
+    b"expired",
+    b"uniq-seed-exp005",
+    not_before=200UL,
+    not_after=100UL,
+  )
+  assert_true(
+    try {
+      @moonmls.verify_key_package(suite, bad_lt.key_package)
+      false
+    } catch {
+      _ => true
+    },
+  )
+
+  // 6. Duplicate Remove of same leaf in one Commit MUST fail.
+  assert_true(
+    try {
+      ignore(
+        alice.commit(
+          inline_proposals=[Remove(1U), Remove(1U)],
+          b"uniq-c2-00000003",
+          b"uniq-h2-00000003",
+        ),
+      )
+      false
+    } catch {
+      _ => true
+    },
+  )
+
+  // 7. Remove Bob -> replaying Bob's old KeyPackage AFTER removal MUST STILL fail!
+  ignore(
+    alice.commit(
+      inline_proposals=[Remove(1U)],
+      b"uniq-c2-00000004",
+      b"uniq-h2-00000004",
+    ),
+  )
+  assert_eq(alice.epoch(), 2UL)
+  assert_eq(alice.member_count(), 1)
+  assert_true(
+    try {
+      ignore(
+        alice.commit(
+          inline_proposals=[Add(bob_kp.key_package)],
+          b"uniq-c3-00000001",
+          b"uniq-h3-00000001",
+        ),
+      )
+      false
+    } catch {
+      _ => true
+    },
+  )
+
+  // 8. Adding a genuinely fresh KeyPackage (Carol) succeeds cleanly afterwards.
+  let c3 = alice.commit(
+    inline_proposals=[Add(carol_kp.key_package)],
+    b"uniq-c3-00000002",
+    b"uniq-h3-00000002",
+  )
+  let carol = @moonmls.Group::join_from_welcome(c3.welcome.unwrap(), carol_kp)
+  assert_eq(carol.epoch(), 3UL)
+  assert_eq(carol.epoch_authenticator(), alice.epoch_authenticator())
+}

@@ -2,6 +2,16 @@
 
 All notable changes to `Ridge-Lab/moonmls` are documented in this file.
 
+## [0.2.0] - 2026-12-03
+
+### Security & Forward Secrecy Hardening (RFC 9420 §9.2, §16.4)
+- **Eliminated epoch root secret retention on `Group`**: Introduced `key_schedule::ActiveEpochSecrets` (which structurally omits `encryption_secret`, `epoch_secret`, `joiner_secret`, `welcome_secret`, and `confirmation_key`) and migrated `Group.secrets` from `EpochSecrets` to `ActiveEpochSecrets`. After initializing an epoch's `SecretTree`, transient epoch root secrets are discarded via `EpochSecrets::into_active()` so consumed message keys can never be reconstructed from live `Group` state.
+- **Single-use `KeyPackageBundle.init_priv` erasure (RFC 9420 §16.4)**: `Group::join_from_welcome` immediately erases `kp_bundle.init_priv` on successful join and rejects reuse of an already-consumed `KeyPackageBundle`.
+- **Sliding-window out-of-order key eviction (RFC 9420 §9.2)**: `HashRatchet::key_nonce_for_generation` prunes expired unreceived keys outside `max_forward_distance`.
+- **Blanked TreeKEM parent private-key erasure**: `RatchetTree::process_update_path` removes any retained private keys for parent nodes blanked in the updated tree.
+- **Bounded `resumption_psks` retention**: Bounded historical `resumption_psks` on `Group` to a 64-epoch sliding window (`MAX_RETAINED_RESUMPTION_PSKS`).
+- **Forward Secrecy Audit API & Verification**: Added `Group::forward_secrecy_audit()`, `SecretTree::{has_root_secret, has_node_secret, retained_node_count, out_of_order_count, next_generation}`, white-box state-inspection tests (`fs_wbtest.mbt`), single-use `KeyPackage` & root-erasure security tests (`security_test.mbt`), fault-injection `fault-12` (`scripts/verify_faults.mjs`), and live FS status indicator in the Browser TreeKEM Studio (`web/`).
+
 ## [0.1.1] - 2026-12-02
 
 ### Fixed

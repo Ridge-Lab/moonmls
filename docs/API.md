@@ -55,10 +55,12 @@ The authoritative machine-checked MoonBit public interfaces are tracked in `pkg.
 - `Group::epoch_authenticator(self) -> Bytes`
 - `Group::confirmed_transcript_hash(self) -> Bytes`
 - `Group::interim_transcript_hash(self) -> Bytes`
+- `Group::forward_secrecy_audit(self) -> ForwardSecrecyAudit` — reports `epoch`, `secret_tree_root_present`, `retained_tree_node_secrets`, `out_of_order_cached_keys`, `pending_update_privs_count`, and `retained_resumption_psks_count` (while `Group.secrets : ActiveEpochSecrets` statically omits `encryption_secret`, `epoch_secret`, `joiner_secret`, `welcome_secret`, and `confirmation_key`).
+- `KeyPackageBundle::is_init_priv_erased(self) -> Bool` — `Group::join_from_welcome` erases single-use `init_priv` upon successful join (RFC 9420 §16.4).
 
 ## JS / Browser Foreign Library (`Ridge-Lab/moonmls/bridge`)
 
 Built via `moon build --target js --release` into `_build/js/release/build/bridge/bridge.js`:
 
-- Interactive session API: `session_create`, `gen_key_package_json`, `session_commit_add`, `session_commit_update`, `session_commit_remove`, `session_join_welcome`, `session_join_external`, `session_process_commit`, `session_encrypt`, `session_decrypt`, `session_export_secret`, `session_inspect`, `inspect_mls_message`.
+- Interactive session API: `session_create`, `gen_key_package_json`, `session_commit_add`, `session_commit_update`, `session_commit_remove`, `session_join_welcome`, `session_join_external`, `session_process_commit`, `session_encrypt`, `session_decrypt`, `session_export_secret`, `session_inspect`, `session_fs_audit`, `inspect_mls_message`.
 - IETF vector verifiers: `verify_tree_math`, `verify_deserialization`, `verify_crypto_basics`, `verify_secret_tree`, `verify_key_schedule`, `verify_psk_secret`, `verify_transcript_hashes`, `verify_message_protection`, `verify_welcome`, `verify_tree_operations`, `verify_tree_validation`, `verify_treekem`, `verify_messages`, `verify_passive_client`.

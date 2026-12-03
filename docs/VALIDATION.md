@@ -27,15 +27,25 @@ During initial testing against `key-schedule.json` and `welcome.json`, every cip
 - **Why unit tests alone did not catch it**: Self-consistent roundtrip tests between our own sender and receiver both used `"confirmation"`, so they agreed with each other while disagreeing with RFC 9420.
 - **Fix & verification**: Corrected the label to `"confirm"` in commit `28d251a`, immediately turning `key-schedule.json`, `welcome.json`, `passive-client-welcome.json`, `passive-client-handling-commit.json`, and `passive-client-random.json` 100% green.
 
-## 2. Adversarial Security & Fault-Injection Suite (`12 / 12` + 5 MoonBit Tests)
+## 2. Forward Secrecy Hardening, Adversarial Security & Fault-Injection (`13 / 13` + 8 MoonBit Tests)
 
-1. **Multi-target MoonBit security suite (`security_test.mbt`)** runs natively on `js`, `wasm`, `wasm-gc`, and `native`:
+### Real Forward Secrecy Defect Caught During Security Review and Fixed in `0.2.0`
+- **Finding**: In `0.1.x`, although `SecretTree` erased internal root/parent secrets and advanced `HashRatchet` on message consumption, `Group.secrets` still held the full `EpochSecrets` struct (including `encryption_secret`, `epoch_secret`, `joiner_secret`, `welcome_secret`, and `confirmation_key`), allowing a post-consumption state compromise to reconstruct historical message keys for the current epoch.
+- **Structural fix (`0.2.0`)**:
+  - Replaced `Group.secrets` with `key_schedule::ActiveEpochSecrets` (`EpochSecrets::into_active()`), which **structurally omits** `encryption_secret`, `epoch_secret`, `joiner_secret`, `welcome_secret`, and `confirmation_key`.
+  - Enforced single-use `KeyPackageBundle.init_priv` erasure inside `Group::join_from_welcome` (RFC 9420 §16.4), sliding-window pruning of expired out-of-order ratchet keys (RFC 9420 §9.2), blanked parent private-key cleanup in `process_update_path`, and bounded `resumption_psks` retention.
+- **Direct verification**: White-box tests in `fs_wbtest.mbt` inspect private `Group` fields directly against an independent oracle `EpochSecrets` to prove none of the 5 forbidden ephemeral/root secrets survive in `Group.secrets`, every node on the consumed leaf's path (including root) is `None` in `SecretTree`, gen-0 re-derivation fails, and `init_priv` is erased after Welcome join.
+
+1. **Multi-target MoonBit security & white-box FS suite (`security_test.mbt` + `fs_wbtest.mbt` + `secret_tree_test.mbt`)** runs natively on `js`, `wasm`, `wasm-gc`, and `native`:
+   - White-box proof that `Group.secrets` retains only `ActiveEpochSecrets` and erases SecretTree root, ancestor, and leaf secrets immediately on message consumption
+   - Single-use `KeyPackageBundle.init_priv` erasure on `join_from_welcome` (rejecting Welcome replay)
+   - Sliding-window eviction of expired unreceived out-of-order ratchet keys
    - Tampered `PrivateMessage` ciphertext, AAD, and `encrypted_sender_data` rejection
    - Atomic state preservation when `process_commit` rejects a tampered `confirmation_tag`
-   - Post-Compromise Security (PCS): cloned epoch-1 attacker state cannot decrypt epoch-2 traffic or process the victim's own `UpdatePath` commit after key rotation
+   - Post-Compromise Security (PCS): pre-join stolen epoch-1 state cannot decrypt epoch-2 traffic or process the victim's own `UpdatePath` commit after key rotation
    - RFC 9420 §10.1 rejection of `KeyPackage` with `init_key == encryption_key`
    - Rejection of tampered `RatchetTree` `parent_hash`
-2. **Independent fault-injection harness (`scripts/verify_faults.mjs`)**: **12 / 12** passing (`0` failed), covering baseline validity plus 11 injected wire/AEAD/replay/PCS/eviction/varint faults.
+2. **Independent fault-injection harness (`scripts/verify_faults.mjs`)**: **13 / 13** passing (`0` failed), covering baseline validity, intra-epoch FS root erasure (`fault-12`), plus 11 injected wire/AEAD/replay/PCS/eviction/varint faults.
 
 ## 3. Reproducible Performance & TreeKEM Scaling Benchmark
 

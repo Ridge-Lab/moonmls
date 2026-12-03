@@ -18,7 +18,7 @@ An ecosystem audit of all **4,201** packages indexed on `mooncakes.io` on 2026-1
 - **LBBT Tree Math** (`treemath`): Left-Balanced Binary Tree indexing, `direct_path`, `copath`, `common_ancestor`, power-of-2 normalization (RFC 9420 Appendix C)
 - **Strict TLS Wire Codec** (`codec`): Canonical TLS Presentation Language serializer/deserializer enforcing RFC 9420 §2.1.2 minimal QUIC varints (rejects non-minimal encodings and forbidden 8-byte prefixes)
 - **CipherSuite Crypto** (`crypto`): `ExpandWithLabel`, `DeriveSecret`, `DeriveTreeSecret`, `RefHash`, `SignWithLabel`/`VerifyWithLabel` (Ed25519, Ed448, strict ASN.1 DER ECDSA P-256), RFC 9180 HPKE `EncryptWithLabel`/`DecryptWithLabel`, AEAD Seal/Open
-- **Secret Tree & Hash Ratchets** (`secret_tree`): Lazy node derivation with parent secret erasure (FS), Handshake & Application ratchets with bounded out-of-order decryption cache and replay rejection (RFC 9420 §9)
+- **Secret Tree & Forward Secrecy** (`secret_tree` + `ActiveEpochSecrets`): Lazy node derivation with immediate root & parent secret erasure, sliding-window out-of-order decryption with replay rejection, single-use `KeyPackage.init_priv` erasure, and type-level exclusion of epoch root secrets (`encryption_secret`, `epoch_secret`, `joiner_secret`, `welcome_secret`, `confirmation_key`) from live `Group` state (RFC 9420 §9.2, §16.4)
 - **Key Schedule & PSK Chain** (`key_schedule`): Epoch secret advancement, External & Resumption PSKs, Confirmed & Interim Transcript Hashes, `MLS-Exporter`, External HPKE key pair derivation (RFC 9420 §8)
 - **Message Framing** (`framing`): `PublicMessage` (with `membership_tag`, forbidding Application payloads) and `PrivateMessage` (with `reuse_guard` XOR, zero-padding enforcement, SenderData AEAD) (RFC 9420 §6)
 - **Ratchet Tree & TreeKEM** (`tree`): Tree hash, parent-hash validation (§7.9.2), leaf signature verification, `Add`/`Update`/`Remove` with right-half blank truncation, `filtered_direct_path`, `UpdatePath` creation & processing (RFC 9420 §7)
@@ -164,7 +164,7 @@ npm run web:serve
 Every verification check is reproducible through a single entry point (`scripts/verify.py`):
 
 ```bash
-# Quick profile: fmt, check --target all, unit/security tests, 3 examples, CLI, 12 fault-injection tests, web build & Studio tests
+# Quick profile: fmt, check --target all, unit/FS/security tests, 3 examples, CLI, 13 fault-injection tests, web build & Studio tests
 python scripts/verify.py --profile quick --targets js wasm wasm-gc
 
 # Full profile: adds all 16 official IETF RFC 9420 test-vector suites (auto-fetched at pinned SHA) + benchmarks + moon package check

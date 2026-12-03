@@ -3,11 +3,30 @@
 
 ///|
 /// A newly generated KeyPackage together with its corresponding private keys.
+/// Per RFC 9420 §16.4, `init_priv` is single-use and automatically erased by
+/// `Group::join_from_welcome` once consumed.
 pub(all) struct KeyPackageBundle {
   key_package : @types.KeyPackage
-  init_priv : Bytes
+  mut init_priv : Bytes
   encryption_priv : Bytes
   signature_priv : Bytes
+}
+
+///|
+/// Return `true` if `init_priv` has already been consumed and erased.
+pub fn KeyPackageBundle::is_init_priv_erased(self : KeyPackageBundle) -> Bool {
+  self.init_priv.length() == 0
+}
+
+///|
+/// Clone a `KeyPackageBundle` (useful in tests simulating a pre-erasure compromise).
+pub fn KeyPackageBundle::copy(self : KeyPackageBundle) -> KeyPackageBundle {
+  {
+    key_package: self.key_package,
+    init_priv: self.init_priv,
+    encryption_priv: self.encryption_priv,
+    signature_priv: self.signature_priv,
+  }
 }
 
 ///|

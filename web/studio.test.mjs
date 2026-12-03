@@ -37,6 +37,15 @@ test('TreeKemStudio end-to-end: add, external join, compromise, PCS heal, replay
   assert.equal(carolDeliv.ok, true);
   assert.equal(atkDeliv.ok, false);
 
+  // 5b. Forward Secrecy audit: SecretTree root secret erased on sender & receiver, no epoch root retained!
+  const aliceFs = studio.inspectMember('alice').forward_secrecy;
+  const bobFs = studio.inspectMember('bob').forward_secrecy;
+  assert.equal(aliceFs.epoch_root_secrets_retained, false);
+  assert.equal(aliceFs.secret_tree_root_present, false);
+  assert.equal(bobFs.epoch_root_secrets_retained, false);
+  assert.equal(bobFs.secret_tree_root_present, false);
+  assert.equal(bobFs.out_of_order_cached_keys, 0);
+
   // 6. Replay attack against Bob MUST be rejected.
   const replay = studio.replayLastMessage('bob');
   assert.equal(replay.rejected, true);

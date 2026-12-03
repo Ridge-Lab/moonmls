@@ -21,6 +21,19 @@ pub fn welcome_key_nonce(@types.CipherSuite, Bytes) -> (Bytes, Bytes) raise @typ
 
 // Types and methods
 #derive(Eq, @debug.Debug)
+pub struct ActiveEpochSecrets {
+  suite : @types.CipherSuite
+  sender_data_secret : Bytes
+  exporter_secret : Bytes
+  epoch_authenticator : Bytes
+  external_secret : Bytes
+  membership_key : Bytes
+  init_secret : Bytes
+}
+pub fn ActiveEpochSecrets::export_secret(Self, String, Bytes, Int32) -> Bytes raise @types.MlsError
+pub fn ActiveEpochSecrets::external_key_pair(Self) -> (Bytes, Bytes)
+
+#derive(Eq, @debug.Debug)
 pub(all) struct EpochSecrets {
   suite : @types.CipherSuite
   joiner_secret : Bytes
@@ -40,6 +53,7 @@ pub fn EpochSecrets::advance(@types.CipherSuite, Bytes, Bytes, Bytes, Bytes) -> 
 pub fn EpochSecrets::export_secret(Self, String, Bytes, Int32) -> Bytes raise @types.MlsError
 pub fn EpochSecrets::external_key_pair(Self) -> (Bytes, Bytes)
 pub fn EpochSecrets::from_joiner_secret(@types.CipherSuite, Bytes, Bytes, Bytes) -> Self raise @types.MlsError
+pub fn EpochSecrets::into_active(Self) -> ActiveEpochSecrets
 
 // Type aliases
 

@@ -10,6 +10,8 @@ import {
 }
 
 // Values
+pub const MAX_RETAINED_RESUMPTION_PSKS : UInt64 = 64
+
 pub fn decrypt_welcome(@types.CipherSuite, @types.Welcome, @types.KeyPackage, Bytes, (@types.PreSharedKeyID) -> Bytes raise @types.MlsError) -> DecryptedWelcome raise @types.MlsError
 
 pub fn extract_external_pub_extension(Array[@types.Extension]) -> Bytes?
@@ -49,12 +51,22 @@ pub struct DecryptedWelcome {
   psk_secret : Bytes
 }
 
+#derive(Eq, @debug.Debug)
+pub(all) struct ForwardSecrecyAudit {
+  epoch : UInt64
+  secret_tree_root_present : Bool
+  retained_tree_node_secrets : Int32
+  out_of_order_cached_keys : Int32
+  pending_update_privs_count : Int32
+  retained_resumption_psks_count : Int32
+}
+
 pub struct Group {
   suite : @types.CipherSuite
   mut context : @types.GroupContext
   mut ratchet_tree : @tree.RatchetTree
   mut priv_state : @tree.PrivateTreeState
-  mut secrets : @key_schedule.EpochSecrets
+  mut secrets : @key_schedule.ActiveEpochSecrets
   mut secret_tree : @secret_tree.SecretTree
   mut interim_transcript_hash : Bytes
   pending_proposals : Map[Bytes, (@types.Proposal, @types.Sender)]
@@ -71,6 +83,7 @@ pub fn Group::epoch(Self) -> UInt64
 pub fn Group::epoch_authenticator(Self) -> Bytes
 pub fn Group::export_ratchet_tree(Self) -> Bytes raise @types.MlsError
 pub fn Group::export_secret(Self, String, Bytes, Int32) -> Bytes raise @types.MlsError
+pub fn Group::forward_secrecy_audit(Self) -> ForwardSecrecyAudit
 pub fn Group::group_id(Self) -> Bytes
 pub fn Group::interim_transcript_hash(Self) -> Bytes
 pub fn Group::join_external(@types.GroupInfo, Bytes, Bytes, Bytes, Bytes, external_tree? : Bytes?) -> (Self, @types.MLSMessage) raise @types.MlsError
@@ -89,11 +102,13 @@ pub fn Group::tree_snapshot(Self) -> Array[@types.TreeNode?]
 
 pub(all) struct KeyPackageBundle {
   key_package : @types.KeyPackage
-  init_priv : Bytes
+  mut init_priv : Bytes
   encryption_priv : Bytes
   signature_priv : Bytes
 }
+pub fn KeyPackageBundle::copy(Self) -> Self
 pub fn KeyPackageBundle::encode_message(Self) -> Bytes raise @types.MlsError
+pub fn KeyPackageBundle::is_init_priv_erased(Self) -> Bool
 
 // Type aliases
 

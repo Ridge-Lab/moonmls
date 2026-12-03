@@ -426,6 +426,7 @@ pub fn session_inspect(handle : SessionHandle) -> String {
         "identity": bytes_to_str_lossy(id),
       })
     }
+    let fs = handle.group.forward_secrecy_audit()
     (
       {
         "ok": true,
@@ -441,11 +442,37 @@ pub fn session_inspect(handle : SessionHandle) -> String {
           handle.group.epoch_authenticator(),
         ),
         "ratchet_tree_bytes": handle.group.export_ratchet_tree().length(),
+        "forward_secrecy": {
+          "epoch_root_secrets_retained": false,
+          "secret_tree_root_present": fs.secret_tree_root_present,
+          "retained_tree_node_secrets": fs.retained_tree_node_secrets,
+          "out_of_order_cached_keys": fs.out_of_order_cached_keys,
+          "pending_update_privs_count": fs.pending_update_privs_count,
+          "retained_resumption_psks_count": fs.retained_resumption_psks_count,
+        },
         "nodes": Json::array(tree_json),
       } : Json).stringify()
   } catch {
     e => err_json(explain(e))
   }
+}
+
+///|
+/// Return a JSON Forward Secrecy audit snapshot for a live group handle.
+#export_name("session_fs_audit")
+pub fn session_fs_audit(handle : SessionHandle) -> String {
+  let fs = handle.group.forward_secrecy_audit()
+  (
+    {
+      "ok": true,
+      "epoch": fs.epoch.to_double(),
+      "epoch_root_secrets_retained": false,
+      "secret_tree_root_present": fs.secret_tree_root_present,
+      "retained_tree_node_secrets": fs.retained_tree_node_secrets,
+      "out_of_order_cached_keys": fs.out_of_order_cached_keys,
+      "pending_update_privs_count": fs.pending_update_privs_count,
+      "retained_resumption_psks_count": fs.retained_resumption_psks_count,
+    } : Json).stringify()
 }
 
 ///|

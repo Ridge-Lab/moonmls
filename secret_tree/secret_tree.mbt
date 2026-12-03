@@ -112,7 +112,27 @@ pub fn HashRatchet::key_nonce_for_generation(
     let skipped = self.step()
     self.out_of_order[skipped.generation] = skipped
   }
-  self.step()
+  let res = self.step()
+  // Prune any unreceived cached keys outside the sliding retention window (RFC 9420 §9.2).
+  if self.next_generation > self.max_forward_distance {
+    let min_keep = self.next_generation - self.max_forward_distance
+    let stale : Array[UInt32] = []
+    for k, _ in self.out_of_order {
+      if k < min_keep {
+        stale.push(k)
+      }
+    }
+    for k in stale {
+      self.out_of_order.remove(k)
+    }
+  }
+  res
+}
+
+///|
+/// Return the number of unconsumed out-of-order keys currently buffered by this ratchet.
+pub fn HashRatchet::out_of_order_count(self : HashRatchet) -> Int32 {
+  self.out_of_order.length()
 }
 
 ///|
@@ -289,6 +309,77 @@ pub fn SecretTree::key_nonce_for_generation(
   self
   .get_ratchet(leaf_index, content_type)
   .key_nonce_for_generation(generation)
+}
+
+///|
+/// Forward-secrecy introspection: returns `true` iff the SecretTree root node
+/// (`encryption_secret`) is still stored (before the first message is sent/received).
+pub fn SecretTree::has_root_secret(self : SecretTree) -> Bool {
+  let r = (@treemath.root(self.n_leaves) catch { _ => return false }).reinterpret_as_int()
+  self.nodes[r] is Some(_)
+}
+
+///|
+/// Forward-secrecy introspection: returns `true` iff `node` still holds a secret.
+pub fn SecretTree::has_node_secret(self : SecretTree, node : UInt32) -> Bool {
+  let idx = node.reinterpret_as_int()
+  if idx < 0 || idx >= self.nodes.length() {
+    false
+  } else {
+    self.nodes[idx] is Some(_)
+  }
+}
+
+///|
+/// Count how many tree nodes currently hold unsplit intermediate secrets.
+pub fn SecretTree::retained_node_count(self : SecretTree) -> Int32 {
+  let mut count = 0
+  for item in self.nodes {
+    if item is Some(_) {
+      count = count + 1
+    }
+  }
+  count
+}
+
+///|
+/// Count total buffered unconsumed out-of-order message keys across all leaf ratchets.
+pub fn SecretTree::out_of_order_count(self : SecretTree) -> Int32 {
+  let mut count = 0
+  for r in self.handshake_ratchets {
+    match r {
+      Some(hr) => count = count + hr.out_of_order_count()
+      None => ()
+    }
+  }
+  for r in self.application_ratchets {
+    match r {
+      Some(hr) => count = count + hr.out_of_order_count()
+      None => ()
+    }
+  }
+  count
+}
+
+///|
+/// Inspect the current next generation of an initialized leaf ratchet (without advancing it).
+pub fn SecretTree::next_generation(
+  self : SecretTree,
+  leaf_index : UInt32,
+  content_type : @types.ContentType,
+) -> UInt32? {
+  let li = leaf_index.reinterpret_as_int()
+  if li < 0 || leaf_index >= self.n_leaves {
+    return None
+  }
+  let opt = match content_type {
+    Application => self.application_ratchets[li]
+    Proposal | Commit => self.handshake_ratchets[li]
+  }
+  match opt {
+    Some(r) => Some(r.next_generation())
+    None => None
+  }
 }
 
 ///|

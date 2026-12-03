@@ -152,6 +152,35 @@ function main() {
     return `removed member blocked from commit & epoch-${cRem.epoch} traffic`;
   });
 
+  check('fault-12: intra-epoch Forward Secrecy erases SecretTree root & retains no epoch root secrets', () => {
+    const fsAlice = mls.session_create(1, 'fs-check', 'alice', 'a1'.repeat(32));
+    const fsBobBundleJson = mls.gen_key_package_json(1, 'bob', 'a2'.repeat(32));
+    const fsBobBundle = JSON.parse(fsBobBundleJson);
+    const fc1 = JSON.parse(mls.session_commit_add(fsAlice, fsBobBundle.key_package_hex, 'a3'.repeat(32)));
+    const fsBob = mls.session_join_welcome(fc1.welcome_hex, fsBobBundleJson);
+
+    const beforeAlice = JSON.parse(mls.session_fs_audit(fsAlice));
+    const beforeBob = JSON.parse(mls.session_fs_audit(fsBob));
+    if (beforeAlice.epoch_root_secrets_retained || beforeBob.epoch_root_secrets_retained) {
+      throw new Error('Group unexpectedly retained epoch root secrets!');
+    }
+    const enc = JSON.parse(mls.session_encrypt(fsAlice, 'fs-ephemeral', 'aad', '41424344'));
+    const dec = JSON.parse(mls.session_decrypt(fsBob, enc.wire_hex));
+    if (!dec.ok || dec.plaintext !== 'fs-ephemeral') throw new Error('decrypt failed');
+
+    const afterAlice = JSON.parse(mls.session_fs_audit(fsAlice));
+    const afterBob = JSON.parse(mls.session_fs_audit(fsBob));
+    if (afterAlice.secret_tree_root_present || afterBob.secret_tree_root_present) {
+      throw new Error('SecretTree root secret was NOT erased after message consumption!');
+    }
+    if (afterBob.out_of_order_cached_keys !== 0) {
+      throw new Error(`unexpected cached keys: ${afterBob.out_of_order_cached_keys}`);
+    }
+    const replay = JSON.parse(mls.session_decrypt(fsBob, enc.wire_hex));
+    if (replay.ok) throw new Error('replayed message succeeded after FS erasure!');
+    return `root erased on sender & receiver, cached=0, replay rejected`;
+  });
+
   const passed = cases.filter((c) => c.passed).length;
   const failed = cases.length - passed;
   console.log(`\nFAULT INJECTION SUMMARY: ${passed}/${cases.length} passed, ${failed} failed`);

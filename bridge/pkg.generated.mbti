@@ -24,6 +24,8 @@ pub fn session_encrypt(SessionHandle, String, String, String) -> String
 
 pub fn session_export_secret(SessionHandle, String, String, Int32) -> String
 
+pub fn session_fs_audit(SessionHandle) -> String
+
 pub fn session_inspect(SessionHandle) -> String
 
 pub fn session_join_external(String, String, String) -> (SessionHandle, String)

@@ -25,6 +25,7 @@ pub fn HashRatchet::key_nonce_for_generation(Self, UInt32) -> RatchetKeyNonce ra
 pub fn HashRatchet::new(@types.CipherSuite, Bytes, max_forward_distance? : UInt32) -> Self
 pub fn HashRatchet::next_generation(Self) -> UInt32
 pub fn HashRatchet::next_key_nonce(Self) -> RatchetKeyNonce raise @types.MlsError
+pub fn HashRatchet::out_of_order_count(Self) -> Int32
 
 #derive(Eq, @debug.Debug)
 pub(all) struct RatchetKeyNonce {
@@ -41,9 +42,14 @@ pub struct SecretTree {
   application_ratchets : Array[HashRatchet?]
   max_forward_distance : UInt32
 }
+pub fn SecretTree::has_node_secret(Self, UInt32) -> Bool
+pub fn SecretTree::has_root_secret(Self) -> Bool
 pub fn SecretTree::key_nonce_for_generation(Self, UInt32, @types.ContentType, UInt32) -> RatchetKeyNonce raise @types.MlsError
 pub fn SecretTree::new(@types.CipherSuite, Bytes, UInt32, max_forward_distance? : UInt32) -> Self raise @types.MlsError
+pub fn SecretTree::next_generation(Self, UInt32, @types.ContentType) -> UInt32?
 pub fn SecretTree::next_key_nonce(Self, UInt32, @types.ContentType) -> RatchetKeyNonce raise @types.MlsError
+pub fn SecretTree::out_of_order_count(Self) -> Int32
+pub fn SecretTree::retained_node_count(Self) -> Int32
 
 // Type aliases
 

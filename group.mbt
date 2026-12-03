@@ -22,19 +22,59 @@ pub(all) struct DecryptedApplication {
 }
 
 ///|
+/// Maximum number of historical epoch resumption PSKs retained by a `Group`.
+pub const MAX_RETAINED_RESUMPTION_PSKS : UInt64 = 64UL
+
+///|
+/// Forward-secrecy state snapshot for auditing secret erasure on a live `Group`.
+#derive(Eq, Debug)
+pub(all) struct ForwardSecrecyAudit {
+  epoch : UInt64
+  secret_tree_root_present : Bool
+  retained_tree_node_secrets : Int32
+  out_of_order_cached_keys : Int32
+  pending_update_privs_count : Int32
+  retained_resumption_psks_count : Int32
+}
+
+///|
 /// Complete local state for one member of an MLS group.
+/// Holds only `ActiveEpochSecrets` (never `encryption_secret`, `epoch_secret`,
+/// `joiner_secret`, `welcome_secret`, or `confirmation_key`) so consumed message
+/// keys cannot be reconstructed from live `Group` state (RFC 9420 §9.2, §16.4).
 pub struct Group {
   suite : @types.CipherSuite
   mut context : @types.GroupContext
   mut ratchet_tree : @tree.RatchetTree
   mut priv_state : @tree.PrivateTreeState
-  mut secrets : @key_schedule.EpochSecrets
+  mut secrets : @key_schedule.ActiveEpochSecrets
   mut secret_tree : @secret_tree.SecretTree
   mut interim_transcript_hash : Bytes
   pending_proposals : Map[Bytes, (@types.Proposal, @types.Sender)]
   pending_update_privs : Map[Bytes, Bytes]
   external_psks : Map[Bytes, Bytes]
   resumption_psks : Map[UInt64, Bytes]
+}
+
+///|
+fn store_resumption_psk_bounded(
+  map : Map[UInt64, Bytes],
+  epoch : UInt64,
+  psk : Bytes,
+) -> Unit {
+  map[epoch] = psk
+  if epoch >= MAX_RETAINED_RESUMPTION_PSKS {
+    let min_keep = epoch - MAX_RETAINED_RESUMPTION_PSKS + 1UL
+    let stale : Array[UInt64] = []
+    for ep, _ in map {
+      if ep < min_keep {
+        stale.push(ep)
+      }
+    }
+    for ep in stale {
+      map.remove(ep)
+    }
+  }
 }
 
 ///|
@@ -88,13 +128,13 @@ pub fn Group::create(
     kp_bundle.signature_priv,
   )
   let res_psks : Map[UInt64, Bytes] = Map([])
-  res_psks[0UL] = secrets.resumption_psk
+  store_resumption_psk_bounded(res_psks, 0UL, secrets.resumption_psk)
   {
     suite,
     context,
     ratchet_tree,
     priv_state,
-    secrets,
+    secrets: secrets.into_active(),
     secret_tree,
     interim_transcript_hash: b"",
     pending_proposals: Map([]),
@@ -204,6 +244,19 @@ pub fn Group::tree_snapshot(self : Group) -> Array[@types.TreeNode?] {
 }
 
 ///|
+/// Audit forward-secrecy retention invariants on the live `Group` state.
+pub fn Group::forward_secrecy_audit(self : Group) -> ForwardSecrecyAudit {
+  {
+    epoch: self.context.epoch,
+    secret_tree_root_present: self.secret_tree.has_root_secret(),
+    retained_tree_node_secrets: self.secret_tree.retained_node_count(),
+    out_of_order_cached_keys: self.secret_tree.out_of_order_count(),
+    pending_update_privs_count: self.pending_update_privs.length(),
+    retained_resumption_psks_count: self.resumption_psks.length(),
+  }
+}
+
+///|
 fn lookup_psk_from_maps(
   external_psks : Map[Bytes, Bytes],
   resumption_psks : Map[UInt64, Bytes],
@@ -242,6 +295,11 @@ pub fn Group::join_from_welcome(
   let welcome = match welcome_msg {
     Welcome(w) => w
     _ => raise @types.MlsError("expected MLSMessage(Welcome)")
+  }
+  if kp_bundle.init_priv.length() == 0 {
+    raise @types.MlsError(
+      "KeyPackage init_priv already consumed/erased (RFC 9420 §16.4)",
+    )
   }
   let suite = @types.CipherSuite::from_u16(welcome.cipher_suite)
   let decrypted = decrypt_welcome(
@@ -369,13 +427,19 @@ pub fn Group::join_from_welcome(
     psk_copy[k] = v
   }
   let res_psks : Map[UInt64, Bytes] = Map([])
-  res_psks[gi.group_context.epoch] = secrets.resumption_psk
+  store_resumption_psk_bounded(
+    res_psks,
+    gi.group_context.epoch,
+    secrets.resumption_psk,
+  )
+  // Forward Secrecy (RFC 9420 §16.4): erase single-use KeyPackage init_priv after Welcome join.
+  kp_bundle.init_priv = b""
   {
     suite,
     context: gi.group_context,
     ratchet_tree,
     priv_state,
-    secrets,
+    secrets: secrets.into_active(),
     secret_tree,
     interim_transcript_hash,
     pending_proposals: Map([]),
@@ -984,11 +1048,11 @@ pub fn Group::commit(
     None
   }
 
-  // Transition committer's own group state atomically.
+  // Transition committer's own group state atomically, retaining only ActiveEpochSecrets.
   self.context = new_context
   self.ratchet_tree = final_tree
   self.priv_state = next_priv
-  self.secrets = new_secrets
+  self.secrets = new_secrets.into_active()
   self.secret_tree = @secret_tree.SecretTree::new(
     self.suite,
     new_secrets.encryption_secret,
@@ -997,7 +1061,11 @@ pub fn Group::commit(
   self.interim_transcript_hash = new_interim_th
   self.pending_proposals.clear()
   self.pending_update_privs.clear()
-  self.resumption_psks[new_epoch] = new_secrets.resumption_psk
+  store_resumption_psk_bounded(
+    self.resumption_psks,
+    new_epoch,
+    new_secrets.resumption_psk,
+  )
 
   { commit_message: commit_msg, welcome: welcome_opt, group_info, }
 }
@@ -1208,15 +1276,20 @@ pub fn Group::process_commit(
   )
 
   // Atomic state commit after every cryptographic verification has succeeded.
+  // Retain only ActiveEpochSecrets (dropping encryption_secret, epoch_secret, joiner_secret, etc.).
   self.context = new_context
   self.ratchet_tree = final_tree
   self.priv_state = next_priv
-  self.secrets = new_secrets
+  self.secrets = new_secrets.into_active()
   self.secret_tree = next_secret_tree
   self.interim_transcript_hash = new_interim_th
   self.pending_proposals.clear()
   self.pending_update_privs.clear()
-  self.resumption_psks[new_epoch] = new_secrets.resumption_psk
+  store_resumption_psk_bounded(
+    self.resumption_psks,
+    new_epoch,
+    new_secrets.resumption_psk,
+  )
 }
 
 ///|
@@ -1465,13 +1538,13 @@ pub fn Group::join_external(
     membership_tag: None,
   })
   let res_psks : Map[UInt64, Bytes] = Map([])
-  res_psks[new_epoch] = new_secrets.resumption_psk
+  store_resumption_psk_bounded(res_psks, new_epoch, new_secrets.resumption_psk)
   let joined : Group = {
     suite,
     context: new_context,
     ratchet_tree: created.new_tree,
     priv_state: created.new_private_state,
-    secrets: new_secrets,
+    secrets: new_secrets.into_active(),
     secret_tree: @secret_tree.SecretTree::new(
       suite,
       new_secrets.encryption_secret,

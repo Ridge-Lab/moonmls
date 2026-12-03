@@ -3,7 +3,11 @@
 /// Transcript Hashes (§8.2), and MLS-Exporter (§8.5).
 
 ///|
-/// All secrets derived for a single MLS epoch.
+/// All secrets derived during an MLS epoch transition (RFC 9420 §8).
+/// Ephemeral/root secrets (`joiner_secret`, `welcome_secret`, `epoch_secret`,
+/// `encryption_secret`, `confirmation_key`) MUST NOT be retained on a live `Group`
+/// after the epoch's `SecretTree` is initialized; call `into_active()` to retain
+/// only the minimal live-epoch secrets (`ActiveEpochSecrets`).
 #derive(Eq, Debug)
 pub(all) struct EpochSecrets {
   suite : @types.CipherSuite
@@ -19,6 +23,58 @@ pub(all) struct EpochSecrets {
   membership_key : Bytes
   resumption_psk : Bytes
   init_secret : Bytes
+}
+
+///|
+/// Minimal secrets retained by an active `Group` during a live epoch (RFC 9420 §8, §9.2, §16.4).
+/// Structurally omits `joiner_secret`, `welcome_secret`, `epoch_secret`,
+/// `encryption_secret`, and `confirmation_key` so intra-epoch Forward Secrecy cannot
+/// be violated by reconstructing historical `SecretTree` message keys from `Group` state.
+#derive(Eq, Debug)
+pub struct ActiveEpochSecrets {
+  suite : @types.CipherSuite
+  sender_data_secret : Bytes
+  exporter_secret : Bytes
+  epoch_authenticator : Bytes
+  external_secret : Bytes
+  membership_key : Bytes
+  init_secret : Bytes
+}
+
+///|
+/// Project transient `EpochSecrets` down to `ActiveEpochSecrets`, discarding
+/// `joiner_secret`, `welcome_secret`, `epoch_secret`, `encryption_secret`, and `confirmation_key`.
+pub fn EpochSecrets::into_active(self : EpochSecrets) -> ActiveEpochSecrets {
+  {
+    suite: self.suite,
+    sender_data_secret: self.sender_data_secret,
+    exporter_secret: self.exporter_secret,
+    epoch_authenticator: self.epoch_authenticator,
+    external_secret: self.external_secret,
+    membership_key: self.membership_key,
+    init_secret: self.init_secret,
+  }
+}
+
+///|
+/// Derive the external HPKE key pair `(external_priv, external_pub)` for External Commits.
+pub fn ActiveEpochSecrets::external_key_pair(
+  self : ActiveEpochSecrets,
+) -> (Bytes, Bytes) {
+  @crypto.kem_derive_key_pair(self.suite, self.external_secret)
+}
+
+///|
+/// RFC 9420 §8.5 MLS-Exporter(label, context, length) from active epoch state.
+pub fn ActiveEpochSecrets::export_secret(
+  self : ActiveEpochSecrets,
+  label : String,
+  context : Bytes,
+  length : Int32,
+) -> Bytes raise @types.MlsError {
+  let derived = @crypto.derive_secret(self.suite, self.exporter_secret, label)
+  let ctx_hash = @crypto.hash(self.suite, context)
+  @crypto.expand_with_label(self.suite, derived, "exported", ctx_hash, length)
 }
 
 ///|

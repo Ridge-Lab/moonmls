@@ -297,6 +297,18 @@ pub fn RatchetTree::process_update_path(
     next_priv.node_privs[p_node] = sk
     ps = @crypto.derive_secret(suite, ps, "path")
   }
+  // Forward Secrecy (RFC 9420 §16.4): erase any ancestor private keys for nodes
+  // that are now blank in `new_tree` (e.g. filtered out of the UpdatePath).
+  let blanked : Array[UInt32] = []
+  for node_id, _ in next_priv.node_privs {
+    let idx = node_id.reinterpret_as_int()
+    if idx < 0 || idx >= new_tree.nodes.length() || new_tree.nodes[idx] is None {
+      blanked.push(node_id)
+    }
+  }
+  for node_id in blanked {
+    next_priv.node_privs.remove(node_id)
+  }
   {
     decrypted_path_secret: decrypted_ps,
     commit_secret: ps,

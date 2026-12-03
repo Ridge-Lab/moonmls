@@ -83,6 +83,12 @@ function renderAll() {
   $('metric-tree-bytes').textContent = `${snap.ratchet_tree_bytes} B`;
   $('metric-tree-hash').textContent = snap.tree_hash;
   $('metric-auth').textContent = snap.epoch_authenticator;
+  const fs = snap.forward_secrecy;
+  $('metric-fs').textContent = fs
+    ? fs.secret_tree_root_present
+      ? 'Active (root awaiting 1st msg)'
+      : `Root erased · nodes=${fs.retained_tree_node_secrets}`
+    : '-';
 
   const active = studio.activeMembers();
   const selects = [$('actor-select'), $('target-select'), $('sender-select')];

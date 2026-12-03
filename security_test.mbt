@@ -152,11 +152,14 @@ test "Post-Compromise Security: compromised epoch-1 state cannot read epoch-2 af
     b"pcs-commit-00001",
     b"pcs-hpke-0000001",
   )
+  // Attacker steals Bob's KeyPackage bundle BEFORE Bob joins (simulating epoch-1 key compromise).
+  let stolen_bob_kp = bob_kp.copy()
   let bob = @moonmls.Group::join_from_welcome(c1.welcome.unwrap(), bob_kp)
-  // Attacker clones Bob's epoch-1 state (simulating key compromise).
+  // Bob's original KeyPackage init_priv is immediately erased after Welcome join (RFC 9420 §16.4).
+  assert_true(bob_kp.is_init_priv_erased())
   let attacker_clone = @moonmls.Group::join_from_welcome(
     c1.welcome.unwrap(),
-    bob_kp,
+    stolen_bob_kp,
   )
   // Bob rotates keys via UpdatePath commit (Epoch 2 -> PCS healing!).
   let c2 = bob.commit(b"pcs-heal-leaf-02", b"pcs-heal-hpke-02")
@@ -249,4 +252,76 @@ test "tampered RatchetTree parent_hash fails tree validation" {
     },
   )
   ignore(c1)
+}
+
+///|
+test "Forward Secrecy: KeyPackage init_priv is single-use and erased on Welcome join (RFC 9420 §16.4)" {
+  let suite = @types.CipherSuite::MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519
+  let alice = @moonmls.Group::create(
+    suite, b"kp-fs-room", b"alice", b"kp-fs-alice-0001",
+  )
+  let bob_kp = @moonmls.generate_key_package(suite, b"bob", b"kp-fs-bob-000002")
+  let c1 = alice.commit(
+    inline_proposals=[Add(bob_kp.key_package)],
+    b"kp-fs-commit-001",
+    b"kp-fs-hpke-00001",
+  )
+  let welcome = c1.welcome.unwrap()
+  assert_false(bob_kp.is_init_priv_erased())
+  let bob = @moonmls.Group::join_from_welcome(welcome, bob_kp)
+  assert_true(bob_kp.is_init_priv_erased())
+  assert_eq(bob.epoch(), 1UL)
+  // Re-using the consumed KeyPackageBundle to re-decrypt Welcome MUST fail.
+  assert_true(
+    try {
+      ignore(@moonmls.Group::join_from_welcome(welcome, bob_kp))
+      false
+    } catch {
+      _ => true
+    },
+  )
+}
+
+///|
+test "Forward Secrecy: consuming a message erases SecretTree root secret on both sender and receiver" {
+  let suite = @types.CipherSuite::MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519
+  let alice = @moonmls.Group::create(
+    suite, b"fs-audit-room", b"alice", b"fs-audit-alice01",
+  )
+  // Even in a 1-member group, encrypting gen 0 erases the root secret immediately.
+  assert_true(alice.forward_secrecy_audit().secret_tree_root_present)
+  ignore(alice.encrypt_application(b"solo-msg"))
+  let solo_fs = alice.forward_secrecy_audit()
+  assert_false(solo_fs.secret_tree_root_present)
+  assert_eq(solo_fs.retained_tree_node_secrets, 0)
+
+  // Add Bob -> Epoch 1 starts with fresh SecretTree; first message erases root on both sides.
+  let bob_kp = @moonmls.generate_key_package(suite, b"bob", b"fs-audit-bob-002")
+  let c1 = alice.commit(
+    inline_proposals=[Add(bob_kp.key_package)],
+    b"fs-audit-c1-0001",
+    b"fs-audit-h1-0001",
+  )
+  let bob = @moonmls.Group::join_from_welcome(c1.welcome.unwrap(), bob_kp)
+  assert_true(alice.forward_secrecy_audit().secret_tree_root_present)
+  assert_true(bob.forward_secrecy_audit().secret_tree_root_present)
+
+  let m0 = alice.encrypt_application(
+    b"forward-secret-msg-0",
+    reuse_guard=b"\x10\x20\x30\x40",
+  )
+  assert_false(alice.forward_secrecy_audit().secret_tree_root_present)
+  assert_eq(bob.decrypt_application(m0).plaintext, b"forward-secret-msg-0")
+  let bob_fs = bob.forward_secrecy_audit()
+  assert_false(bob_fs.secret_tree_root_present)
+  assert_eq(bob_fs.out_of_order_cached_keys, 0)
+  // Replaying m0 after erasure MUST fail.
+  assert_true(
+    try {
+      ignore(bob.decrypt_application(m0))
+      false
+    } catch {
+      _ => true
+    },
+  )
 }

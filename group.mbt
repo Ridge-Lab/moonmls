@@ -56,6 +56,22 @@ pub struct Group {
   resumption_psks : Map[UInt64, Bytes]
   consumed_kp_refs : Map[Bytes, Bool]
   consumed_init_keys : Map[Bytes, Bool]
+  consumed_enc_keys : Map[Bytes, Bool]
+}
+
+///|
+fn seed_consumed_enc_keys_from_tree(
+  tree : @tree.RatchetTree,
+) -> Map[Bytes, Bool] {
+  let m : Map[Bytes, Bool] = Map([])
+  let n = tree.n_leaves().reinterpret_as_int()
+  for li = 0; li < n; li = li + 1 {
+    match tree.leaf_at(li.reinterpret_as_uint()) {
+      Some(l) => m[l.encryption_key] = true
+      None => ()
+    }
+  }
+  m
 }
 
 ///|
@@ -145,6 +161,7 @@ pub fn Group::create(
     resumption_psks: res_psks,
     consumed_kp_refs: Map([]),
     consumed_init_keys: Map([]),
+    consumed_enc_keys: seed_consumed_enc_keys_from_tree(ratchet_tree),
   }
 }
 
@@ -458,6 +475,7 @@ pub fn Group::join_from_welcome(
     resumption_psks: res_psks,
     consumed_kp_refs,
     consumed_init_keys,
+    consumed_enc_keys: seed_consumed_enc_keys_from_tree(ratchet_tree),
   }
 }
 
@@ -539,6 +557,12 @@ fn Group::validate_staged_proposal_early(
       if self.consumed_init_keys.contains(kp.init_key) {
         raise @types.MlsError(
           "duplicate or replayed KeyPackage init_key rejected (RFC 9420 §12.2)",
+        )
+      }
+      if self.consumed_enc_keys.contains(kp.leaf_node.encryption_key) ||
+        self.ratchet_tree.contains_encryption_key(kp.leaf_node.encryption_key) {
+        raise @types.MlsError(
+          "duplicate or replayed leaf encryption_key rejected (RFC 9420 §7.3)",
         )
       }
     }
@@ -690,6 +714,7 @@ priv struct AppliedProposals {
   added_kps : Array[(@types.KeyPackage, UInt32)]
   added_kp_refs : Array[Bytes]
   added_init_keys : Array[Bytes]
+  new_leaf_enc_keys : Array[Bytes]
   psk_ids : Array[@types.PreSharedKeyID]
   new_extensions : Array[@types.Extension]
   path_required : Bool
@@ -710,6 +735,7 @@ fn apply_proposals(
   committer_leaf : UInt32?,
   consumed_kp_refs : Map[Bytes, Bool],
   consumed_init_keys : Map[Bytes, Bool],
+  consumed_enc_keys : Map[Bytes, Bool],
   resolved : Array[(@types.Proposal, @types.Sender)],
 ) -> AppliedProposals raise @types.MlsError {
   let next_tree = base_tree.copy()
@@ -802,6 +828,7 @@ fn apply_proposals(
   }
 
   // 1. Updates
+  let new_leaf_enc_keys : Array[Bytes] = []
   for item in resolved {
     let (prop, sender) = item
     match prop {
@@ -825,13 +852,15 @@ fn apply_proposals(
         if @crypto.constant_time_eq(
             leaf.encryption_key,
             prev_leaf.encryption_key,
-          ) {
+          ) ||
+          consumed_enc_keys.contains(leaf.encryption_key) {
           raise @types.MlsError(
             "Update proposal must rotate to a fresh encryption_key (RFC 9420 §12.1.2)",
           )
         }
         @tree.verify_leaf_signature(suite, leaf, Some(group_id), Some(li))
         next_tree.update_leaf(li, leaf)
+        new_leaf_enc_keys.push(leaf.encryption_key)
         if li == my_leaf {
           updated_self_enc_pub = Some(leaf.encryption_key)
         }
@@ -886,9 +915,10 @@ fn apply_proposals(
             "KeyPackage init_key collides with existing tree encryption_key (RFC 9420 §7.3)",
           )
         }
-        if next_tree.contains_encryption_key(kp.leaf_node.encryption_key) {
+        if consumed_enc_keys.contains(kp.leaf_node.encryption_key) ||
+          next_tree.contains_encryption_key(kp.leaf_node.encryption_key) {
           raise @types.MlsError(
-            "duplicate leaf encryption_key rejected on Add (RFC 9420 §7.3)",
+            "duplicate or replayed leaf encryption_key rejected on Add (RFC 9420 §7.3)",
           )
         }
         if next_tree.contains_signature_key(kp.leaf_node.signature_key) {
@@ -900,6 +930,7 @@ fn apply_proposals(
         batch_init_keys[kp.init_key] = true
         added_kp_refs.push(kpref)
         added_init_keys.push(kp.init_key)
+        new_leaf_enc_keys.push(kp.leaf_node.encryption_key)
         let assigned = next_tree.add_leaf(kp.leaf_node)
         added_kps.push((kp, assigned))
       }
@@ -938,6 +969,7 @@ fn apply_proposals(
     added_kps,
     added_kp_refs,
     added_init_keys,
+    new_leaf_enc_keys,
     psk_ids,
     new_extensions,
     path_required,
@@ -983,6 +1015,7 @@ pub fn Group::commit(
     Some(self.priv_state.leaf_index),
     self.consumed_kp_refs,
     self.consumed_init_keys,
+    self.consumed_enc_keys,
     resolved,
   )
   let excluded_leaves : Array[UInt32] = []
@@ -1268,6 +1301,13 @@ pub fn Group::commit(
   for ik in applied.added_init_keys {
     self.consumed_init_keys[ik] = true
   }
+  for ek in applied.new_leaf_enc_keys {
+    self.consumed_enc_keys[ek] = true
+  }
+  match commit_path {
+    Some(up) => self.consumed_enc_keys[up.leaf_node.encryption_key] = true
+    None => ()
+  }
   store_resumption_psk_bounded(
     self.resumption_psks,
     new_epoch,
@@ -1341,6 +1381,7 @@ pub fn Group::process_commit(
     committer_opt,
     self.consumed_kp_refs,
     self.consumed_init_keys,
+    self.consumed_enc_keys,
     resolved,
   )
 
@@ -1364,9 +1405,10 @@ pub fn Group::process_commit(
         Some(p) => p
         None => raise @types.MlsError("External Commit requires UpdatePath")
       }
-      if applied.tree_after.contains_encryption_key(up.leaf_node.encryption_key) {
+      if self.consumed_enc_keys.contains(up.leaf_node.encryption_key) ||
+        applied.tree_after.contains_encryption_key(up.leaf_node.encryption_key) {
         raise @types.MlsError(
-          "External Commit duplicate leaf encryption_key rejected (RFC 9420 §7.3)",
+          "External Commit duplicate or replayed leaf encryption_key rejected (RFC 9420 §7.3)",
         )
       }
       if applied.tree_after.contains_signature_key(up.leaf_node.signature_key) {
@@ -1517,6 +1559,13 @@ pub fn Group::process_commit(
   }
   for ik in applied.added_init_keys {
     self.consumed_init_keys[ik] = true
+  }
+  for ek in applied.new_leaf_enc_keys {
+    self.consumed_enc_keys[ek] = true
+  }
+  match commit.path {
+    Some(up) => self.consumed_enc_keys[up.leaf_node.encryption_key] = true
+    None => ()
   }
   store_resumption_psk_bounded(
     self.resumption_psks,
@@ -1802,6 +1851,7 @@ pub fn Group::join_external(
     resumption_psks: res_psks,
     consumed_kp_refs: Map([]),
     consumed_init_keys: Map([]),
+    consumed_enc_keys: seed_consumed_enc_keys_from_tree(created.new_tree),
   }
   (joined, ext_commit_msg)
 }

@@ -44,7 +44,7 @@ Additional explicit scope boundaries (see [docs/RFC9420_CONFORMANCE.md](docs/RFC
   - Post-Compromise Security via TreeKEM `UpdatePath` key rotation and blanked parent key cleanup.
   - Member join key uniqueness & duplicate/replay rejection (RFC 9420 §7.3, §12.1.1, §12.2: unique `encryption_key` across all nodes, unique `signature_key` across all leaves, distinct `init_key`, rejection of duplicate/replayed `KeyPackage`s in the same Commit, across epochs, and after removal).
   - Atomic `Commit` state transitions and authenticate-before-consume `PrivateMessage` decryption (tampered ciphertexts do not burn ratchet generations).
-- **Explicitly Out of Scope / Unimplemented in Current MVP (`0.3.0`)**:
+- **Explicitly Out of Scope / Unimplemented in Current MVP (`0.3.1`)**:
   - CipherSuites `0x0005` (P-521) and `0x0007` (P-384) (`cc06b/mooncry@0.95.0` lacks P-384/P-521 curves).
   - Wall-clock `KeyPackage` lifetime expiration checks (we unconditionally enforce `not_before <= not_after`; host applications must compare against wall-clock time).
   - `X509` certificate chain PKI validation and application-level identity uniqueness policies (e.g., whether one user credential may have multiple devices with distinct keys).

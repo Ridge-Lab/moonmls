@@ -75,6 +75,7 @@ pub struct Group {
   resumption_psks : Map[UInt64, Bytes]
   consumed_kp_refs : Map[Bytes, Bool]
   consumed_init_keys : Map[Bytes, Bool]
+  consumed_enc_keys : Map[Bytes, Bool]
 }
 pub fn Group::commit(Self, inline_proposals? : Array[@types.Proposal], include_staged? : Bool, Bytes, Bytes, reuse_guard? : Bytes, encrypted? : Bool, include_ratchet_tree? : Bool, force_path? : Bool) -> CommitResult raise @types.MlsError
 pub fn Group::confirmed_transcript_hash(Self) -> Bytes

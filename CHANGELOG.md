@@ -2,6 +2,11 @@
 
 All notable changes to `Ridge-Lab/moonmls` are documented in this file.
 
+## [0.3.1] - 2026-12-03
+
+### Security Hardening
+- **Cross-member `KeyPackage` replay protection (`consumed_enc_keys`)**: Seeded `Group.consumed_enc_keys` from all leaves present in the RatchetTree on `create`, `join_from_welcome`, and `join_external`, and recorded every committed `Add`/`Update`/`UpdatePath` leaf `encryption_key`. Even a member who joined via `Welcome` alongside another peer now rejects replaying that peer's old `KeyPackage` after removing them, while still permitting rejoin with a genuinely fresh `KeyPackage`.
+
 ## [0.3.0] - 2026-12-03
 
 ### Security — Key Uniqueness, Duplicate-Join Rejection & Proposal Validation (RFC 9420 §7.3, §12.1, §12.2)

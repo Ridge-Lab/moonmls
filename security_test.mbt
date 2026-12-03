@@ -490,4 +490,76 @@ test "Key uniqueness & duplicate join rejection: same-commit, cross-epoch, post-
   let carol = @moonmls.Group::join_from_welcome(c3.welcome.unwrap(), carol_kp)
   assert_eq(carol.epoch(), 3UL)
   assert_eq(carol.epoch_authenticator(), alice.epoch_authenticator())
+
+  // 9. Cross-member Welcome-joiner defense: even Carol (who joined via Welcome and never saw
+  //    Dave's original Add) MUST reject replaying Dave's old KeyPackage after removing Dave!
+  let dave_kp = @moonmls.generate_key_package(
+    suite, b"dave", b"uniq-seed-dave04",
+  )
+  let c4 = alice.commit(
+    inline_proposals=[Add(dave_kp.key_package)],
+    b"uniq-c4-00000001",
+    b"uniq-h4-00000001",
+  )
+  carol.process_commit(c4.commit_message)
+  let c5 = carol.commit(
+    inline_proposals=[Remove(2U)],
+    b"uniq-c5-00000001",
+    b"uniq-h5-00000001",
+  )
+  alice.process_commit(c5.commit_message)
+  // Carol tries to replay dave_kp after removing Dave -> MUST fail (consumed leaf encryption_key & kpref)!
+  assert_true(
+    try {
+      ignore(
+        carol.commit(
+          inline_proposals=[Add(dave_kp.key_package)],
+          b"uniq-c6-00000001",
+          b"uniq-h6-00000001",
+        ),
+      )
+      false
+    } catch {
+      _ => true
+    },
+  )
+  // Even a brand-new member Erin who joined alongside Dave in the same Welcome must reject replaying dave_kp!
+  let erin_kp = @moonmls.generate_key_package(
+    suite, b"erin", b"uniq-seed-erin05",
+  )
+  let dave2_kp = @moonmls.generate_key_package(
+    suite, b"dave", b"uniq-seed-dave06",
+  )
+  let c6 = alice.commit(
+    inline_proposals=[Add(erin_kp.key_package), Add(dave2_kp.key_package)],
+    b"uniq-c6-00000002",
+    b"uniq-h6-00000002",
+  )
+  carol.process_commit(c6.commit_message)
+  let erin = @moonmls.Group::join_from_welcome(c6.welcome.unwrap(), erin_kp)
+  let dave2_leaf = match erin.members().search_by(pair => pair.1 == b"dave") {
+    Some(idx) => erin.members()[idx].0
+    None => fail("dave not found")
+  }
+  ignore(
+    erin.commit(
+      inline_proposals=[Remove(dave2_leaf)],
+      b"uniq-c7-00000001",
+      b"uniq-h7-00000001",
+    ),
+  )
+  assert_true(
+    try {
+      ignore(
+        erin.commit(
+          inline_proposals=[Add(dave2_kp.key_package)],
+          b"uniq-c8-00000001",
+          b"uniq-h8-00000001",
+        ),
+      )
+      false
+    } catch {
+      _ => true
+    },
+  )
 }

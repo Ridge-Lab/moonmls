@@ -39,8 +39,17 @@ An ecosystem audit of all **4,201** packages indexed on `mooncakes.io` on 2026-1
 | `0x0007` | `MLS_256_DHKEMP384_AES256GCM_SHA384_P384` | P-384 | AES-256-GCM | SHA-384 | ECDSA-P384 | Out of scope (`mooncry` lacks P-384) |
 
 Additional explicit scope boundaries (see [docs/RFC9420_CONFORMANCE.md](docs/RFC9420_CONFORMANCE.md)):
-- Credentials: `BasicCredential` is fully verified; `X509` chain-of-trust PKI validation is delegated to the application layer (wire encoding/decoding is supported).
-- Deterministic caller-supplied entropy: Core protocol APIs accept explicit seed/reuse-guard byte inputs so cryptographic operations remain deterministic across `wasm-gc`, `wasm`, `js`, and `native`; production callers MUST supply CSPRNG randomness.
+- **Implemented MVP Security Semantics**:
+  - Intra-epoch & inter-epoch Forward Secrecy (`ActiveEpochSecrets` excludes all epoch root secrets from `Group`; `SecretTree` erases root/parent/leaf secrets after authenticated message consumption; `KeyPackageBundle.init_priv` is single-use and erased on Welcome join).
+  - Post-Compromise Security via TreeKEM `UpdatePath` key rotation and blanked parent key cleanup.
+  - Member join key uniqueness & duplicate/replay rejection (RFC 9420 §7.3, §12.1.1, §12.2: unique `encryption_key` across all nodes, unique `signature_key` across all leaves, distinct `init_key`, rejection of duplicate/replayed `KeyPackage`s in the same Commit, across epochs, and after removal).
+  - Atomic `Commit` state transitions and authenticate-before-consume `PrivateMessage` decryption (tampered ciphertexts do not burn ratchet generations).
+- **Explicitly Out of Scope / Unimplemented in Current MVP (`0.3.0`)**:
+  - CipherSuites `0x0005` (P-521) and `0x0007` (P-384) (`cc06b/mooncry@0.95.0` lacks P-384/P-521 curves).
+  - Wall-clock `KeyPackage` lifetime expiration checks (we unconditionally enforce `not_before <= not_after`; host applications must compare against wall-clock time).
+  - `X509` certificate chain PKI validation and application-level identity uniqueness policies (e.g., whether one user credential may have multiple devices with distinct keys).
+  - `ReInit` migration orchestration, `Branch`, and `Sender::External` external proposal policy hooks (wire codecs are supported; state-machine orchestration is future work).
+  - Built-in CSPRNG & hardware side-channel certification: core APIs accept explicit caller-supplied seed/reuse-guard bytes for cross-target determinism; production callers MUST pass CSPRNG entropy.
 
 ---
 
@@ -136,6 +145,20 @@ PASS CS4 (X448/AES256GCM/SHA512/Ed448): auth=387316e907084acd...
 PASS CS6 (X448/ChaCha20Poly1305/SHA512/Ed448): auth=a7f959520da006e2...
 ```
 
+### 4. Normal Join vs. Duplicate/Replayed KeyPackage Rejection (`examples/join_validation`)
+
+```bash
+moon run --target wasm-gc examples/join_validation
+```
+
+Exact output:
+```text
+CASE 1 [NORMAL JOIN]   input=Add(bob, kpref=330edf87ac5e2ad3...) -> OK: epoch=1, members=2, bob_leaf=1, init_priv_erased=true
+CASE 2 [DUP CROSS-EP]  input=Add(bob, same kpref) -> REJECTED: duplicate or replayed KeyPackage rejected (RFC 9420 §12.1.1 / §12.2) (state unchanged: epoch=1, members=2)
+CASE 3 [DUP IN-COMMIT] input=[Add(carol), Add(carol)] -> REJECTED: duplicate or replayed KeyPackage rejected (RFC 9420 §12.1.1 / §12.2) (state unchanged: epoch=1, members=2)
+CASE 4 [POST-REMOVE]   input=Remove(bob) then Add(old bob_kp) -> REJECTED: duplicate or replayed KeyPackage rejected (RFC 9420 §12.1.1 / §12.2) (state unchanged: epoch=2, members=1)
+```
+
 ---
 
 ## Node.js CLI & Browser TreeKEM Studio
@@ -164,7 +187,7 @@ npm run web:serve
 Every verification check is reproducible through a single entry point (`scripts/verify.py`):
 
 ```bash
-# Quick profile: fmt, check --target all, unit/FS/security tests, 3 examples, CLI, 13 fault-injection tests, web build & Studio tests
+# Quick profile: fmt, check --target all, unit/FS/security tests, 4 examples, CLI, 15 fault-injection tests, web build & Studio tests
 python scripts/verify.py --profile quick --targets js wasm wasm-gc
 
 # Full profile: adds all 16 official IETF RFC 9420 test-vector suites (auto-fetched at pinned SHA) + benchmarks + moon package check

@@ -2,6 +2,14 @@
 
 All notable changes to `Ridge-Lab/moonmls` are documented in this file.
 
+## [0.3.0] - 2026-12-03
+
+### Security — Key Uniqueness, Duplicate-Join Rejection & Proposal Validation (RFC 9420 §7.3, §12.1, §12.2)
+- **Full-tree key uniqueness (`RatchetTree::verify_key_uniqueness`)**: Enforces globally distinct `encryption_key` across all non-blank leaves and parents and distinct `signature_key` across all non-blank leaves on `join_from_welcome`, `join_external`, `commit`, and `process_commit`.
+- **Single-use `KeyPackage` & duplicate-join rejection**: Tracks `consumed_kp_refs` and `consumed_init_keys` on `Group` and validates every `Add` proposal in `propose`, `stage_proposal`, and `apply_proposals`, rejecting duplicate `KeyPackage`s within the same Commit, across epochs, and even after member removal, as well as `init_key` / `encryption_key` / `signature_key` collisions.
+- **RFC 9420 §12.2 proposal-list conflict rules**: Rejects duplicate `Update`/`Remove` targeting the same leaf in a Commit, simultaneous `Update` + `Remove` on the same leaf, committer self-`Update` / self-`Remove`, duplicate `PreSharedKeyID`, multiple `GroupContextExtensions`, `Update` with non-`Update` source or unchanged `encryption_key`, and `KeyPackage` lifetimes with `not_before > not_after`.
+- **Runnable example & verification**: Added `examples/join_validation` (normal join vs. cross-epoch, same-commit, and post-removal duplicate-join rejection), expanded `security_test.mbt` (20/20 MoonBit tests across all targets), and added `fault-13` / `fault-14` (15/15 fault-injection tests).
+
 ## [0.2.1] - 2026-12-03
 
 ### Security & Reliability

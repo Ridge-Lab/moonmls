@@ -207,6 +207,37 @@ function main() {
     return `rejected (${replayAdd.error})`;
   });
 
+  check('fault-15: encrypted Commit missing referenced Proposal rolls back SecretTree and succeeds on retry', () => {
+    const rAlice = mls.session_create(1, 'retry-fault', 'alice', 'd1'.repeat(32));
+    const rBobBundleJson = mls.gen_key_package_json(1, 'bob', 'd2'.repeat(32));
+    const rBobBundle = JSON.parse(rBobBundleJson);
+    const rc1 = JSON.parse(mls.session_commit_add(rAlice, rBobBundle.key_package_hex, 'd3'.repeat(32)));
+    const rBob = mls.session_join_welcome(rc1.welcome_hex, rBobBundleJson);
+
+    const rCarolBundle = JSON.parse(mls.gen_key_package_json(1, 'carol', 'd4'.repeat(32)));
+    const prop = JSON.parse(mls.session_propose_add_encrypted(rAlice, rCarolBundle.key_package_hex, '01020304'));
+    if (!prop.ok) throw new Error(`propose failed: ${prop.error}`);
+    const encCommit = JSON.parse(mls.session_commit_staged_encrypted(rAlice, 'd5'.repeat(32), '05060708'));
+    if (!encCommit.ok) throw new Error(`commit failed: ${encCommit.error}`);
+
+    // Bob receives encrypted Commit BEFORE encrypted Proposal -> MUST fail WITHOUT burning ratchet!
+    const failFirst = JSON.parse(mls.session_process_commit(rBob, encCommit.commit_hex));
+    if (failFirst.ok) throw new Error('expected Commit to fail when referenced proposal is missing');
+    const fsMid = JSON.parse(mls.session_fs_audit(rBob));
+    if (!fsMid.secret_tree_root_present || fsMid.epoch !== 1) {
+      throw new Error(`failed encrypted Commit mutated SecretTree or epoch: ${JSON.stringify(fsMid)}`);
+    }
+
+    // Bob stages missing encrypted Proposal, then retries the EXACT SAME encrypted Commit -> MUST succeed!
+    const staged = JSON.parse(mls.session_stage_proposal(rBob, prop.proposal_hex));
+    if (!staged.ok) throw new Error(`stage_proposal failed: ${staged.error}`);
+    const retryOk = JSON.parse(mls.session_process_commit(rBob, encCommit.commit_hex));
+    if (!retryOk.ok || retryOk.epoch !== 2 || retryOk.epoch_authenticator !== encCommit.epoch_authenticator) {
+      throw new Error(`retry after staging proposal failed: ${JSON.stringify(retryOk)}`);
+    }
+    return `failed atomically (${failFirst.error}) -> staged proposal -> retry succeeded at epoch=2`;
+  });
+
   const passed = cases.filter((c) => c.passed).length;
   const failed = cases.length - passed;
   console.log(`\nFAULT INJECTION SUMMARY: ${passed}/${cases.length} passed, ${failed} failed`);

@@ -250,10 +250,12 @@ pub fn protect_private_message(
 }
 
 ///|
-/// Unprotect an encrypted RFC 9420 §6.3 PrivateMessage.
-/// `lookup_sig_pub` resolves the sender's `leaf_index` to its signature public key.
-/// Verifies sender_data AEAD, content AEAD, all-zero padding, and FramedContentTBS signature.
-pub fn unprotect_private_message(
+/// Authenticate and decrypt an encrypted RFC 9420 §6.3 PrivateMessage WITHOUT mutating
+/// `secret_tree` (read-only peek). Callers implementing multi-step atomic transitions
+/// (such as `Group::process_commit` or `Group::stage_proposal`) MUST either replace
+/// the epoch's `SecretTree` on commit or call `secret_tree.key_nonce_for_generation(...)`
+/// once all higher-level checks succeed, preserving both rollback atomicity and Forward Secrecy.
+pub fn unprotect_private_message_peek(
   suite : @types.CipherSuite,
   msg : @types.PrivateMessage,
   context : @types.GroupContext,
@@ -276,7 +278,7 @@ pub fn unprotect_private_message(
   )
   let sender_data = @codec.decode_sender_data(sd_plain)
   // Peek candidate key/nonce without mutating SecretTree until AEAD, zero-padding,
-  // and FramedContentTBS signature ALL verify (prevents tampered packets from burning keys).
+  // and FramedContentTBS signature ALL verify.
   let kn = secret_tree.peek_key_nonce_for_generation(
     sender_data.leaf_index,
     msg.content_type,
@@ -327,6 +329,28 @@ pub fn unprotect_private_message(
     ) {
     raise @types.MlsError("PrivateMessage signature verification failed")
   }
+  (
+    { wire_format: @types.WireFormat::PrivateMessage, content, auth, },
+    sender_data,
+  )
+}
+
+///|
+/// Unprotect an encrypted RFC 9420 §6.3 PrivateMessage and commit ratchet erasure.
+/// `lookup_sig_pub` resolves the sender's `leaf_index` to its signature public key.
+/// Verifies sender_data AEAD, content AEAD, all-zero padding, and FramedContentTBS signature
+/// before committing consumption & root/parent/generation erasure in `secret_tree`.
+pub fn unprotect_private_message(
+  suite : @types.CipherSuite,
+  msg : @types.PrivateMessage,
+  context : @types.GroupContext,
+  secret_tree : @secret_tree.SecretTree,
+  sender_data_secret : Bytes,
+  lookup_sig_pub : (UInt32) -> Bytes raise @types.MlsError,
+) -> (@types.AuthenticatedContent, @types.SenderData) raise @types.MlsError {
+  let (ac, sender_data) = unprotect_private_message_peek(
+    suite, msg, context, secret_tree, sender_data_secret, lookup_sig_pub,
+  )
   // Authentication succeeded: commit consumption & erase root/parent/generation secrets (RFC 9420 §9.2).
   ignore(
     secret_tree.key_nonce_for_generation(
@@ -335,8 +359,5 @@ pub fn unprotect_private_message(
       sender_data.generation,
     ),
   )
-  (
-    { wire_format: @types.WireFormat::PrivateMessage, content, auth, },
-    sender_data,
-  )
+  (ac, sender_data)
 }

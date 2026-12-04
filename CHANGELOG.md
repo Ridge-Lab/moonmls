@@ -2,6 +2,15 @@
 
 All notable changes to `Ridge-Lab/moonmls` are documented in this file.
 
+## [0.3.2] - 2026-12-04
+
+### Security & Atomicity Fixes
+- **True atomic rollback for encrypted `PrivateMessage(Commit)` & `PrivateMessage(Proposal)`**:
+  - Added read-only `framing::unprotect_private_message_peek` and switched `Group::process_commit` and `Group::stage_proposal` to authenticate encrypted handshake messages without mutating `SecretTree` until all proposal-reference, tree, key-uniqueness, and `confirmation_tag` checks succeed.
+  - If an encrypted Commit arrives before a referenced Proposal (or fails any validation), zero state — including ratchet generations in `SecretTree` — is consumed, so retrying the same encrypted Commit after staging the missing Proposal succeeds cleanly and replaces the epoch's `SecretTree`.
+  - Hardened `Group::commit`, `Group::propose_update`, and `Group::decrypt_application` so failed calls or misrouted `PrivateMessage` content types never burn handshake ratchets or pollute `pending_update_privs`.
+  - Added end-to-end rollback-and-retry tests in `security_test.mbt` (21/21 MoonBit tests) and `fault-15` in `scripts/verify_faults.mjs` (16/16 fault-injection tests).
+
 ## [0.3.1] - 2026-12-03
 
 ### Security Hardening

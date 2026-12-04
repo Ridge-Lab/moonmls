@@ -27,27 +27,31 @@ During initial testing against `key-schedule.json` and `welcome.json`, every cip
 - **Why unit tests alone did not catch it**: Self-consistent roundtrip tests between our own sender and receiver both used `"confirmation"`, so they agreed with each other while disagreeing with RFC 9420.
 - **Fix & verification**: Corrected the label to `"confirm"` in commit `28d251a`, immediately turning `key-schedule.json`, `welcome.json`, `passive-client-welcome.json`, `passive-client-handling-commit.json`, and `passive-client-random.json` 100% green.
 
-## 2. Security Audit Fixes, Adversarial Tests & Fault-Injection (`15 / 15` + 9 MoonBit Tests)
+## 2. Security Audit Fixes, Adversarial Tests & Fault-Injection (`16 / 16` + 10 MoonBit Tests)
 
-### Real Security Defects Caught During Review and Fixed (`0.2.0` -> `0.3.0`)
+### Real Security Defects Caught During Review and Fixed (`0.2.0` -> `0.3.2`)
 1. **Forward Secrecy (`0.2.0` / `0.2.1`)**:
    - Replaced `Group.secrets` with `key_schedule::ActiveEpochSecrets` (`EpochSecrets::into_active()`), structurally excluding `encryption_secret`, `epoch_secret`, `joiner_secret`, `welcome_secret`, and `confirmation_key` from live `Group` state.
    - Enforced single-use `KeyPackageBundle.init_priv` erasure on `join_from_welcome` (RFC 9420 §16.4), sliding-window pruning of expired out-of-order ratchet keys (RFC 9420 §9.2), blanked parent private-key cleanup, and authenticate-before-consume `PrivateMessage` decryption (`peek_key_nonce_for_generation`).
-2. **Member Join Key Uniqueness & Duplicate-Join Rejection (`0.3.0`)**:
-   - Added `RatchetTree::verify_key_uniqueness` (RFC 9420 §7.3), `consumed_kp_refs` / `consumed_init_keys` single-use tracking on `Group` (rejecting duplicate `KeyPackage`s in the same Commit, across epochs, and post-removal), and RFC 9420 §12.2 proposal-list conflict rules.
+2. **Member Join Key Uniqueness & Duplicate-Join Rejection (`0.3.0` / `0.3.1`)**:
+   - Added `RatchetTree::verify_key_uniqueness` (RFC 9420 §7.3), `consumed_kp_refs` / `consumed_init_keys` / cross-member `consumed_enc_keys` single-use tracking on `Group`, and RFC 9420 §12.2 proposal-list conflict rules.
    - Directly verified via `examples/join_validation`, `security_test.mbt`, and `verify_faults.mjs` (`fault-13` / `fault-14`).
+3. **Encrypted Commit & Proposal Rollback Atomicity (`0.3.2`)**:
+   - Added read-only `framing::unprotect_private_message_peek` so `Group::process_commit` and `Group::stage_proposal` do not consume any `SecretTree` ratchet generation until all proposal references, tree validations, and `confirmation_tag` checks succeed.
+   - Directly verified in `security_test.mbt` (both same-sender and cross-sender out-of-order encrypted Commit -> fail missing proposal -> stage proposal -> retry same encrypted Commit succeeds) and `verify_faults.mjs` (`fault-15`).
 
 1. **Multi-target MoonBit security & white-box FS suite (`security_test.mbt` + `fs_wbtest.mbt` + `secret_tree_test.mbt`)** runs natively on `js`, `wasm`, `wasm-gc`, and `native`:
    - White-box proof that `Group.secrets` retains only `ActiveEpochSecrets` and erases SecretTree root, ancestor, and leaf secrets immediately on message consumption
    - Single-use `KeyPackageBundle.init_priv` erasure on `join_from_welcome` (rejecting Welcome replay)
-   - Key uniqueness & duplicate-join rejection (same-commit duplicate Add, cross-epoch re-Add, post-removal KeyPackage replay, duplicate signature/encryption/init keys, inverted lifetimes, duplicate Removes)
+   - Key uniqueness & duplicate-join rejection (same-commit duplicate Add, cross-epoch re-Add, post-removal & cross-member KeyPackage replay, duplicate signature/encryption/init keys, inverted lifetimes, duplicate Removes)
+   - Encrypted Commit & Proposal rollback atomicity (missing referenced proposal does not burn ratchet keys; retry succeeds after staging proposal; misrouted messages do not burn keys)
    - Sliding-window eviction of expired unreceived out-of-order ratchet keys
    - Tampered `PrivateMessage` ciphertext, AAD, and `encrypted_sender_data` rejection without burning the legitimate generation
    - Atomic state preservation when `process_commit` rejects a tampered `confirmation_tag`
    - Post-Compromise Security (PCS): pre-join stolen epoch-1 state cannot decrypt epoch-2 traffic or process the victim's own `UpdatePath` commit after key rotation
    - RFC 9420 §10.1 rejection of `KeyPackage` with `init_key == encryption_key`
    - Rejection of tampered `RatchetTree` `parent_hash`
-2. **Independent fault-injection harness (`scripts/verify_faults.mjs`)**: **15 / 15** passing (`0` failed), covering baseline validity, intra-epoch FS root erasure (`fault-12`), duplicate & post-removal KeyPackage rejection (`fault-13`/`fault-14`), plus 11 injected wire/AEAD/replay/PCS/eviction/varint faults.
+2. **Independent fault-injection harness (`scripts/verify_faults.mjs`)**: **16 / 16** passing (`0` failed), covering baseline validity, intra-epoch FS root erasure (`fault-12`), duplicate & post-removal KeyPackage rejection (`fault-13`/`fault-14`), encrypted Commit missing-proposal rollback & retry (`fault-15`), plus 11 injected wire/AEAD/replay/PCS/eviction/varint faults.
 
 ## 3. Reproducible Performance & TreeKEM Scaling Benchmark
 

@@ -43,8 +43,8 @@ Additional explicit scope boundaries (see [docs/RFC9420_CONFORMANCE.md](docs/RFC
   - Intra-epoch & inter-epoch Forward Secrecy (`ActiveEpochSecrets` excludes all epoch root secrets from `Group`; `SecretTree` erases root/parent/leaf secrets after authenticated message consumption; `KeyPackageBundle.init_priv` is single-use and erased on Welcome join).
   - Post-Compromise Security via TreeKEM `UpdatePath` key rotation and blanked parent key cleanup.
   - Member join key uniqueness & duplicate/replay rejection (RFC 9420 §7.3, §12.1.1, §12.2: unique `encryption_key` across all nodes, unique `signature_key` across all leaves, distinct `init_key`, rejection of duplicate/replayed `KeyPackage`s in the same Commit, across epochs, and after removal).
-  - Atomic `Commit` state transitions and authenticate-before-consume `PrivateMessage` decryption (tampered ciphertexts do not burn ratchet generations).
-- **Explicitly Out of Scope / Unimplemented in Current MVP (`0.3.1`)**:
+  - Atomic `Commit`, `stage_proposal`, and `PrivateMessage` transitions: encrypted Commits and Proposals are authenticated read-only before committing any ratchet mutation (so an encrypted Commit missing a referenced Proposal never burns message keys and cleanly succeeds on retry once the Proposal is staged); tampered ciphertexts do not burn ratchet generations.
+- **Explicitly Out of Scope / Unimplemented in Current MVP (`0.3.2`)**:
   - CipherSuites `0x0005` (P-521) and `0x0007` (P-384) (`cc06b/mooncry@0.95.0` lacks P-384/P-521 curves).
   - Wall-clock `KeyPackage` lifetime expiration checks (we unconditionally enforce `not_before <= not_after`; host applications must compare against wall-clock time).
   - `X509` certificate chain PKI validation and application-level identity uniqueness policies (e.g., whether one user credential may have multiple devices with distinct keys).
@@ -187,7 +187,7 @@ npm run web:serve
 Every verification check is reproducible through a single entry point (`scripts/verify.py`):
 
 ```bash
-# Quick profile: fmt, check --target all, unit/FS/security tests, 4 examples, CLI, 15 fault-injection tests, web build & Studio tests
+# Quick profile: fmt, check --target all, unit/FS/security tests, 4 examples, CLI, 16 fault-injection tests, web build & Studio tests
 python scripts/verify.py --profile quick --targets js wasm wasm-gc
 
 # Full profile: adds all 16 official IETF RFC 9420 test-vector suites (auto-fetched at pinned SHA) + benchmarks + moon package check

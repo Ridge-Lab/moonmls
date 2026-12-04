@@ -17,6 +17,8 @@ pub fn protect_public_message(@types.CipherSuite, @types.FramedContent, @types.G
 
 pub fn unprotect_private_message(@types.CipherSuite, @types.PrivateMessage, @types.GroupContext, @secret_tree.SecretTree, Bytes, (UInt32) -> Bytes raise @types.MlsError) -> (@types.AuthenticatedContent, @types.SenderData) raise @types.MlsError
 
+pub fn unprotect_private_message_peek(@types.CipherSuite, @types.PrivateMessage, @types.GroupContext, @secret_tree.SecretTree, Bytes, (UInt32) -> Bytes raise @types.MlsError) -> (@types.AuthenticatedContent, @types.SenderData) raise @types.MlsError
+
 pub fn unprotect_public_message(@types.CipherSuite, @types.PublicMessage, @types.GroupContext?, Bytes, Bytes?) -> @types.AuthenticatedContent raise @types.MlsError
 
 // Errors

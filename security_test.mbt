@@ -150,6 +150,118 @@ test "tampered commit leaves group state atomic and unchanged" {
 }
 
 ///|
+test "encrypted Commit atomicity: missing referenced Proposal does not burn ratchet and succeeds on retry" {
+  let suite = @types.CipherSuite::MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519
+  let alice = @moonmls.Group::create(
+    suite, b"retry-room", b"alice", b"retry-seed-alice",
+  )
+  let bob_kp = @moonmls.generate_key_package(suite, b"bob", b"retry-seed-bob02")
+  let carol_kp = @moonmls.generate_key_package(
+    suite, b"carol", b"retry-seed-car03",
+  )
+  let c1 = alice.commit(
+    inline_proposals=[Add(bob_kp.key_package), Add(carol_kp.key_package)],
+    b"retry-c1-0000001",
+    b"retry-h1-0000001",
+  )
+  let bob = @moonmls.Group::join_from_welcome(c1.welcome.unwrap(), bob_kp)
+  let carol = @moonmls.Group::join_from_welcome(c1.welcome.unwrap(), carol_kp)
+  let bob_auth_before = bob.epoch_authenticator()
+
+  // Scenario A: Same sender (Alice) creates encrypted Proposal (gen 0) and encrypted Commit (gen 1)
+  // referencing it. Bob receives the encrypted Commit BEFORE the Proposal!
+  let dave_kp = @moonmls.generate_key_package(
+    suite, b"dave", b"retry-seed-dav04",
+  )
+  let (enc_add_prop, _) = alice.propose(
+    Add(dave_kp.key_package),
+    reuse_guard=b"\x01\x02\x03\x04",
+    encrypted=true,
+  )
+  let c2 = alice.commit(
+    include_staged=true,
+    b"retry-c2-0000001",
+    b"retry-h2-0000001",
+    reuse_guard=b"\x05\x06\x07\x08",
+    encrypted=true,
+  )
+
+  // 1. Bob tries process_commit BEFORE receiving the referenced Proposal -> MUST fail atomically!
+  assert_true(
+    try {
+      bob.process_commit(c2.commit_message)
+      false
+    } catch {
+      _ => true
+    },
+  )
+  assert_eq(bob.epoch(), 1UL)
+  assert_eq(bob.epoch_authenticator(), bob_auth_before)
+  // SecretTree root secret was NOT mutated by the rejected Commit!
+  assert_true(bob.forward_secrecy_audit().secret_tree_root_present)
+
+  // 2. Misrouting the encrypted Commit into stage_proposal or decrypt_application MUST ALSO NOT burn keys!
+  assert_true(
+    try {
+      ignore(bob.stage_proposal(c2.commit_message))
+      false
+    } catch {
+      _ => true
+    },
+  )
+  assert_true(
+    try {
+      ignore(bob.decrypt_application(c2.commit_message))
+      false
+    } catch {
+      _ => true
+    },
+  )
+  assert_true(bob.forward_secrecy_audit().secret_tree_root_present)
+
+  // 3. Now Bob receives and stages the missing encrypted Proposal (gen 0), then retries the SAME encrypted Commit (gen 1)!
+  ignore(bob.stage_proposal(enc_add_prop))
+  bob.process_commit(c2.commit_message)
+  assert_eq(bob.epoch(), 2UL)
+  assert_eq(bob.member_count(), 4)
+  assert_eq(bob.epoch_authenticator(), alice.epoch_authenticator())
+
+  // Scenario B: Cross-sender encrypted Update proposal (Carol gen 0) + encrypted Commit (Alice gen 0).
+  // Carol receives encrypted Commit before Bob's encrypted Update proposal, stages it later, and retries!
+  ignore(carol.stage_proposal(enc_add_prop))
+  carol.process_commit(c2.commit_message)
+  let (bob_upd, _) = bob.propose_update(
+    b"retry-bob-upd-03",
+    reuse_guard=b"\x11\x12\x13\x14",
+    encrypted=true,
+  )
+  ignore(alice.stage_proposal(bob_upd))
+  let c3 = alice.commit(
+    include_staged=true,
+    b"retry-c3-0000001",
+    b"retry-h3-0000001",
+    reuse_guard=b"\x15\x16\x17\x18",
+    encrypted=true,
+  )
+  // Carol fails first due to missing Bob Update proposal, then stages it and retries cleanly.
+  assert_true(
+    try {
+      carol.process_commit(c3.commit_message)
+      false
+    } catch {
+      _ => true
+    },
+  )
+  assert_eq(carol.epoch(), 2UL)
+  ignore(carol.stage_proposal(bob_upd))
+  carol.process_commit(c3.commit_message)
+  bob.process_commit(c3.commit_message)
+  assert_eq(carol.epoch(), 3UL)
+  assert_eq(carol.epoch_authenticator(), alice.epoch_authenticator())
+  assert_eq(bob.epoch_authenticator(), alice.epoch_authenticator())
+}
+
+///|
 test "Post-Compromise Security: compromised epoch-1 state cannot read epoch-2 after Update" {
   let suite = @types.CipherSuite::MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519
   let alice = @moonmls.Group::create(

@@ -630,17 +630,20 @@ pub fn Group::propose_update(
     tbs,
   )
   let new_leaf : @types.LeafNode = { ..unsigned, signature: sig, }
+  let res = self.propose(Update(new_leaf), reuse_guard~, encrypted~)
   self.pending_update_privs[new_enc_pub] = new_enc_priv
-  self.propose(Update(new_leaf), reuse_guard~, encrypted~)
+  res
 }
 
 ///|
 /// Receive and stage a Proposal (PublicMessage or PrivateMessage) from any group member.
+/// Fully atomic: if group_id/epoch, message type, or early validation fails, `secret_tree`
+/// and `pending_proposals` remain completely unmodified.
 pub fn Group::stage_proposal(
   self : Group,
   msg : @types.MLSMessage,
 ) -> Bytes raise @types.MlsError {
-  let ac = self.unprotect_handshake(msg)
+  let (ac, private_consumed) = self.unprotect_handshake_peek(msg)
   if !@crypto.constant_time_eq(ac.content.group_id, self.context.group_id) ||
     ac.content.epoch != self.context.epoch {
     raise @types.MlsError("proposal group_id or epoch mismatch")
@@ -651,15 +654,27 @@ pub fn Group::stage_proposal(
   }
   self.validate_staged_proposal_early(prop)
   let pref = proposal_ref(self.suite, ac)
+  // All checks succeeded: commit ratchet erasure (RFC 9420 §9.2) and stage proposal atomically.
+  match private_consumed {
+    Some((ct, sd)) =>
+      ignore(
+        self.secret_tree.key_nonce_for_generation(
+          sd.leaf_index,
+          ct,
+          sd.generation,
+        ),
+      )
+    None => ()
+  }
   self.pending_proposals[pref] = (prop, ac.content.sender)
   pref
 }
 
 ///|
-fn Group::unprotect_handshake(
+fn Group::unprotect_handshake_peek(
   self : Group,
   msg : @types.MLSMessage,
-) -> @types.AuthenticatedContent raise @types.MlsError {
+) -> (@types.AuthenticatedContent, (@types.ContentType, @types.SenderData)?) raise @types.MlsError {
   match msg {
     PublicMessage(pm) => {
       let sig_pub = match pm.content.sender {
@@ -685,16 +700,17 @@ fn Group::unprotect_handshake(
         External(_) =>
           raise @types.MlsError("external sender lookup not configured")
       }
-      @framing.unprotect_public_message(
+      let ac = @framing.unprotect_public_message(
         self.suite,
         pm,
         Some(self.context),
         sig_pub,
         Some(self.secrets.membership_key),
       )
+      (ac, None)
     }
     PrivateMessage(pm) => {
-      let (ac, _) = @framing.unprotect_private_message(
+      let (ac, sd) = @framing.unprotect_private_message_peek(
         self.suite,
         pm,
         self.context,
@@ -702,7 +718,7 @@ fn Group::unprotect_handshake(
         self.secrets.sender_data_secret,
         li => self.ratchet_tree.leaf_signature_key(li),
       )
-      ac
+      (ac, Some((pm.content_type, sd)))
     }
     _ => raise @types.MlsError("expected PublicMessage or PrivateMessage")
   }
@@ -1147,33 +1163,14 @@ pub fn Group::commit(
     confirmation_tag,
   )
 
-  // Construct final Commit MLSMessage with confirmation_tag.
-  let commit_msg : @types.MLSMessage = if encrypted {
-    let pm = @framing.protect_private_message(
-      self.suite,
-      fc,
-      self.context,
-      self.priv_state.signature_priv,
-      self.secret_tree,
-      self.secrets.sender_data_secret,
-      reuse_guard,
-      Some(confirmation_tag),
-    )
-    PrivateMessage(pm)
-  } else {
-    let auth : @types.FramedContentAuthData = {
-      signature: commit_sig,
-      confirmation_tag: Some(confirmation_tag),
-    }
-    let mtag = @framing.compute_membership_tag(
-      self.suite,
-      self.secrets.membership_key,
-      fc,
-      auth,
-      self.context,
-    )
-    PublicMessage({ content: fc, auth, membership_tag: Some(mtag), })
-  }
+  // Verify final post-UpdatePath tree key uniqueness and prepare next SecretTree
+  // BEFORE constructing any PrivateMessage Commit (ensuring full committer-side atomicity).
+  final_tree.verify_key_uniqueness()
+  let next_secret_tree = @secret_tree.SecretTree::new(
+    self.suite,
+    new_secrets.encryption_secret,
+    final_tree.n_leaves(),
+  )
 
   // Construct signed GroupInfo (optionally embedding ratchet_tree extension).
   let gi_exts : Array[@types.Extension] = []
@@ -1279,19 +1276,40 @@ pub fn Group::commit(
     None
   }
 
-  // Verify final post-UpdatePath tree key uniqueness (RFC 9420 §7.3).
-  final_tree.verify_key_uniqueness()
+  // Construct final Commit MLSMessage as the last fallible step before replacing self.secret_tree.
+  let commit_msg : @types.MLSMessage = if encrypted {
+    let pm = @framing.protect_private_message(
+      self.suite,
+      fc,
+      self.context,
+      self.priv_state.signature_priv,
+      self.secret_tree,
+      self.secrets.sender_data_secret,
+      reuse_guard,
+      Some(confirmation_tag),
+    )
+    PrivateMessage(pm)
+  } else {
+    let auth : @types.FramedContentAuthData = {
+      signature: commit_sig,
+      confirmation_tag: Some(confirmation_tag),
+    }
+    let mtag = @framing.compute_membership_tag(
+      self.suite,
+      self.secrets.membership_key,
+      fc,
+      auth,
+      self.context,
+    )
+    PublicMessage({ content: fc, auth, membership_tag: Some(mtag), })
+  }
 
   // Transition committer's own group state atomically, retaining only ActiveEpochSecrets.
   self.context = new_context
   self.ratchet_tree = final_tree
   self.priv_state = next_priv
   self.secrets = new_secrets.into_active()
-  self.secret_tree = @secret_tree.SecretTree::new(
-    self.suite,
-    new_secrets.encryption_secret,
-    final_tree.n_leaves(),
-  )
+  self.secret_tree = next_secret_tree
   self.interim_transcript_hash = new_interim_th
   self.pending_proposals.clear()
   self.pending_update_privs.clear()
@@ -1325,7 +1343,10 @@ pub fn Group::process_commit(
   self : Group,
   msg : @types.MLSMessage,
 ) -> Unit raise @types.MlsError {
-  let ac = self.unprotect_handshake(msg)
+  // Peek/authenticate Commit WITHOUT mutating `self.secret_tree` so any failure
+  // (e.g. missing referenced proposal, invalid UpdatePath, bad confirmation_tag)
+  // leaves `self` — including ratchet generations — 100% unmodified and safely retryable.
+  let (ac, _) = self.unprotect_handshake_peek(msg)
   if !@crypto.constant_time_eq(ac.content.group_id, self.context.group_id) ||
     ac.content.epoch != self.context.epoch {
     raise @types.MlsError("Commit group_id or epoch mismatch")
@@ -1620,6 +1641,11 @@ pub fn Group::decrypt_application(
   if !@crypto.constant_time_eq(pm.group_id, self.context.group_id) ||
     pm.epoch != self.context.epoch {
     raise @types.MlsError("PrivateMessage group_id or epoch mismatch")
+  }
+  match pm.content_type {
+    Application => ()
+    _ =>
+      raise @types.MlsError("PrivateMessage does not contain Application data")
   }
   let (ac, sd) = @framing.unprotect_private_message(
     self.suite,

@@ -270,6 +270,93 @@ pub fn session_join_external(
 }
 
 ///|
+#export_name("session_propose_add_encrypted")
+pub fn session_propose_add_encrypted(
+  handle : SessionHandle,
+  kp_hex : String,
+  reuse_guard_hex : String,
+) -> String {
+  try {
+    let kp = match @codec.decode_mls_message(@codec.hex_decode(kp_hex)) {
+      KeyPackage(k) => k
+      _ => raise @types.MlsError("expected KeyPackage MLSMessage")
+    }
+    let rg = @codec.hex_decode(reuse_guard_hex)
+    let (msg, pref) = handle.group.propose(
+      Add(kp),
+      reuse_guard=rg,
+      encrypted=true,
+    )
+    (
+      {
+        "ok": true,
+        "proposal_hex": @codec.hex_encode(@codec.encode_mls_message(msg)),
+        "proposal_ref_hex": @codec.hex_encode(pref),
+      } : Json).stringify()
+  } catch {
+    e => err_json(explain(e))
+  }
+}
+
+///|
+#export_name("session_stage_proposal")
+pub fn session_stage_proposal(
+  handle : SessionHandle,
+  proposal_hex : String,
+) -> String {
+  try {
+    let msg = @codec.decode_mls_message(@codec.hex_decode(proposal_hex))
+    let pref = handle.group.stage_proposal(msg)
+    ({ "ok": true, "proposal_ref_hex": @codec.hex_encode(pref) } : Json).stringify()
+  } catch {
+    e => err_json(explain(e))
+  }
+}
+
+///|
+#export_name("session_commit_staged_encrypted")
+pub fn session_commit_staged_encrypted(
+  handle : SessionHandle,
+  seed_hex : String,
+  reuse_guard_hex : String,
+) -> String {
+  try {
+    let seed = @codec.hex_decode(seed_hex)
+    let rg = @codec.hex_decode(reuse_guard_hex)
+    let res = handle.group.commit(
+      include_staged=true,
+      seed,
+      seed,
+      reuse_guard=rg,
+      encrypted=true,
+    )
+    let commit_hex = @codec.hex_encode(
+      @codec.encode_mls_message(res.commit_message),
+    )
+    let welcome_hex = match res.welcome {
+      Some(w) => @codec.hex_encode(@codec.encode_mls_message(w))
+      None => ""
+    }
+    let gi_hex = @codec.hex_encode(
+      @codec.encode_mls_message(@types.MLSMessage::GroupInfo(res.group_info)),
+    )
+    (
+      {
+        "ok": true,
+        "epoch": handle.group.epoch().to_double(),
+        "commit_hex": commit_hex,
+        "welcome_hex": welcome_hex,
+        "group_info_hex": gi_hex,
+        "epoch_authenticator": @codec.hex_encode(
+          handle.group.epoch_authenticator(),
+        ),
+      } : Json).stringify()
+  } catch {
+    e => err_json(explain(e))
+  }
+}
+
+///|
 #export_name("session_process_commit")
 pub fn session_process_commit(
   handle : SessionHandle,

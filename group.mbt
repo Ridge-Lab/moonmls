@@ -544,6 +544,7 @@ fn Group::wrap_handshake(
 fn Group::validate_staged_proposal_early(
   self : Group,
   proposal : @types.Proposal,
+  sender : @types.Sender,
 ) -> Unit raise @types.MlsError {
   match proposal {
     Add(kp) => {
@@ -566,6 +567,42 @@ fn Group::validate_staged_proposal_early(
         )
       }
     }
+    Update(leaf) => {
+      let li = match sender {
+        Member(idx) => idx
+        _ => raise @types.MlsError("Update proposal sender must be a Member")
+      }
+      match leaf.leaf_node_source {
+        Update => ()
+        _ =>
+          raise @types.MlsError(
+            "Update proposal leaf_node_source must be update (2) (RFC 9420 §12.1.2)",
+          )
+      }
+      let prev_leaf = match self.ratchet_tree.leaf_at(li) {
+        Some(l) => l
+        None =>
+          raise @types.MlsError("Update proposal targets blank leaf \{li}")
+      }
+      if @crypto.constant_time_eq(leaf.encryption_key, prev_leaf.encryption_key) ||
+        self.consumed_enc_keys.contains(leaf.encryption_key) {
+        raise @types.MlsError(
+          "Update proposal must rotate to a fresh encryption_key (RFC 9420 §12.1.2)",
+        )
+      }
+      @tree.verify_leaf_signature(
+        self.suite,
+        leaf,
+        Some(self.context.group_id),
+        Some(li),
+      )
+    }
+    Remove(removed) =>
+      if self.ratchet_tree.leaf_at(removed) is None {
+        raise @types.MlsError(
+          "Remove proposal targets blank or out-of-range leaf \{removed} (RFC 9420 §12.1.3)",
+        )
+      }
     _ => ()
   }
 }
@@ -578,7 +615,10 @@ pub fn Group::propose(
   reuse_guard~ : Bytes = b"\x00\x00\x00\x00",
   encrypted~ : Bool = false,
 ) -> (@types.MLSMessage, Bytes) raise @types.MlsError {
-  self.validate_staged_proposal_early(proposal)
+  self.validate_staged_proposal_early(
+    proposal,
+    Member(self.priv_state.leaf_index),
+  )
   let (msg, ac) = self.wrap_handshake(
     Proposal(proposal),
     None,
@@ -643,6 +683,14 @@ pub fn Group::stage_proposal(
   self : Group,
   msg : @types.MLSMessage,
 ) -> Bytes raise @types.MlsError {
+  match msg {
+    PrivateMessage(pm) =>
+      match pm.content_type {
+        Proposal => ()
+        _ => raise @types.MlsError("expected Proposal message")
+      }
+    _ => ()
+  }
   let (ac, private_consumed) = self.unprotect_handshake_peek(msg)
   if !@crypto.constant_time_eq(ac.content.group_id, self.context.group_id) ||
     ac.content.epoch != self.context.epoch {
@@ -652,7 +700,7 @@ pub fn Group::stage_proposal(
     Proposal(p) => p
     _ => raise @types.MlsError("expected Proposal message")
   }
-  self.validate_staged_proposal_early(prop)
+  self.validate_staged_proposal_early(prop, ac.content.sender)
   let pref = proposal_ref(self.suite, ac)
   // All checks succeeded: commit ratchet erasure (RFC 9420 §9.2) and stage proposal atomically.
   match private_consumed {
@@ -1343,6 +1391,14 @@ pub fn Group::process_commit(
   self : Group,
   msg : @types.MLSMessage,
 ) -> Unit raise @types.MlsError {
+  match msg {
+    PrivateMessage(pm) =>
+      match pm.content_type {
+        Commit => ()
+        _ => raise @types.MlsError("expected Commit message")
+      }
+    _ => ()
+  }
   // Peek/authenticate Commit WITHOUT mutating `self.secret_tree` so any failure
   // (e.g. missing referenced proposal, invalid UpdatePath, bad confirmation_tag)
   // leaves `self` — including ratchet generations — 100% unmodified and safely retryable.
@@ -1369,8 +1425,9 @@ pub fn Group::process_commit(
       )
   }
 
-  // Resolve all ProposalOrRef items.
+  // Resolve all ProposalOrRef items, rejecting duplicate ProposalRefs (RFC 9420 §12.4.1).
   let resolved : Array[(@types.Proposal, @types.Sender)] = []
+  let seen_prop_refs : Map[Bytes, Bool] = Map([])
   for item in commit.proposals {
     match item {
       Proposal(p) => {
@@ -1380,12 +1437,19 @@ pub fn Group::process_commit(
         }
         resolved.push((p, ac.content.sender))
       }
-      Reference(pref) =>
+      Reference(pref) => {
+        if seen_prop_refs.contains(pref) {
+          raise @types.MlsError(
+            "duplicate ProposalRef in Commit (RFC 9420 §12.4.1)",
+          )
+        }
+        seen_prop_refs[pref] = true
         match self.pending_proposals.get(pref) {
           Some(pair) => resolved.push(pair)
           None =>
             raise @types.MlsError("Commit references unknown proposal ref")
         }
+      }
     }
   }
 

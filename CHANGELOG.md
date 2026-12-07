@@ -2,6 +2,12 @@
 
 All notable changes to `Ridge-Lab/moonmls` are documented in this file.
 
+## [0.3.3] - 2026-12-07
+
+### Security & Validation Hardening
+- Extended `Group::validate_staged_proposal_early` to also validate `Update` (sender, `leaf_node_source == Update`, fresh `encryption_key`, signature) and `Remove` (target leaf exists) atomically before committing ratchet consumption in `propose` and `stage_proposal`.
+- Added explicit duplicate `ProposalRef` rejection in `Group::process_commit` (RFC 9420 §12.4.1), content-type fast-fail guards in `stage_proposal` / `process_commit`, and strict non-Member `membership_tag == None` enforcement in `framing::unprotect_public_message` (RFC 9420 §6.2).
+
 ## [0.3.2] - 2026-12-04
 
 ### Security & Atomicity Fixes

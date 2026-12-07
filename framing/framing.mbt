@@ -102,7 +102,12 @@ pub fn unprotect_public_message(
             "Member PublicMessage requires membership_tag, membership_key, and GroupContext",
           )
       }
-    External(_) | NewMemberProposal | NewMemberCommit => ()
+    External(_) | NewMemberProposal | NewMemberCommit =>
+      if msg.membership_tag is Some(_) {
+        raise @types.MlsError(
+          "non-Member PublicMessage MUST NOT carry a membership_tag (RFC 9420 §6.2)",
+        )
+      }
   }
   let tbs = @codec.encode_framed_content_tbs(
     @types.WireFormat::PublicMessage,
